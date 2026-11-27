@@ -3,7 +3,6 @@ import type {
   AIDifficulty,
   ChatMessage,
   CompletedGameRecord,
-  GameMode,
   GamePhase,
   GameState,
   OnlineRoomSnapshot,
@@ -144,14 +143,25 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const [phase, setPhase] = useState<GamePhase>('TITLE');
-  const [titleMode, setTitleMode] = useState<GameMode>(() =>
-    activeUrlRoomCode ? 'online_multiplayer' : 'vs_lars'
-  );
-  const [hasSavedOnlineSession, setHasSavedOnlineSession] = useState<boolean>(
-    () => Boolean(loadSavedOnlineRoom())
-  );
   const [lastConfig, setLastConfig] = useState<StartGameConfig | null>(null);
 
+  const initialJoinTarget = useMemo(() => {
+    if (activeUrlRoomCode.length >= 4) {
+      const savedName = loadSavedPlayerName().trim();
+      if (savedName) {
+        return { roomCode: activeUrlRoomCode, playerName: savedName };
+      }
+      return null;
+    }
+    return loadSavedOnlineRoom();
+  }, [activeUrlRoomCode]);
+
+  const [targetRoomCode, setTargetRoomCode] = useState<string>(
+    () => initialJoinTarget?.roomCode || ''
+  );
+  const [isConnectingOnline, setIsConnectingOnline] = useState<boolean>(
+    () => Boolean(initialJoinTarget?.roomCode)
+  );
   const [isSocketConnected, setIsSocketConnected] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
 
@@ -164,14 +174,9 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const recordedGamesRef = useRef<Set<string>>(new Set());
-  const autoJoinedUrlRoomRef = useRef<boolean>(false);
-
-  const wantsOnlineConnection =
-    Boolean(activeUrlRoomCode) ||
-    hasSavedOnlineSession ||
-    titleMode === 'online_multiplayer' ||
-    phase === 'ONLINE_LOBBY' ||
-    activeGame?.mode === 'online_multiplayer';
+  const pendingJoinNameRef = useRef<string>(initialJoinTarget?.playerName || '');
+  const phaseRef = useRef<GamePhase>(phase);
+  phaseRef.current = phase;
 
   const recordFinishedGame = useCallback((finished: GameState) => {
     if (recordedGamesRef.current.has(finished.id)) return;
@@ -197,20 +202,22 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [activeGame, phase]);
 
-  // WebSocket connection opened ONLY when playing or preparing online multiplayer
+  // Per-room WebSocket connection opened ONLY when creating, joining, or playing in an online room
   useEffect(() => {
-    if (!wantsOnlineConnection) {
+    if (!targetRoomCode) {
       setIsSocketConnected(false);
+      setIsConnectingOnline(false);
       return;
     }
 
     let disposed = false;
     let attempt = 0;
+    let pingIntervalId: number | null = null;
 
     const connect = () => {
       if (disposed) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws`;
+      const wsUrl = `${proto}//${window.location.host}/ws?room=${encodeURIComponent(targetRoomCode)}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
@@ -219,55 +226,57 @@ export default function App() {
         attempt = 0;
         setIsSocketConnected(true);
 
-        // Direct auto-join from ?room= invite link when player name is already saved
-        if (activeUrlRoomCode && !autoJoinedUrlRoomRef.current) {
-          const savedName = loadSavedPlayerName().trim();
-          if (savedName) {
-            autoJoinedUrlRoomRef.current = true;
-            ws.send(
-              JSON.stringify({
-                type: 'room:join',
-                clientId: localClientId,
-                roomCode: activeUrlRoomCode,
-                playerName: savedName,
-              })
-            );
-            return;
+        pingIntervalId = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send('ping');
           }
-        }
+        }, 30000);
 
-        // Auto-rejoin an active online session if this phone refreshed/unlocked
-        const savedSession = loadSavedOnlineRoom();
-        if (savedSession && !activeUrlRoomCode) {
-          ws.send(
-            JSON.stringify({
-              type: 'room:join',
-              clientId: localClientId,
-              roomCode: savedSession.roomCode,
-              playerName: savedSession.playerName,
-            })
-          );
-        }
+        const joinName =
+          pendingJoinNameRef.current ||
+          loadSavedOnlineRoom()?.playerName ||
+          loadSavedPlayerName().trim() ||
+          'Spiller';
+
+        ws.send(
+          JSON.stringify({
+            type: 'room:join',
+            clientId: localClientId,
+            roomCode: targetRoomCode,
+            playerName: joinName,
+          })
+        );
       };
 
       ws.onmessage = (event) => {
+        if (event.data === 'pong' || event.data === '"pong"') {
+          return;
+        }
         try {
           const msg = JSON.parse(event.data);
 
           if (msg.type === 'room:error') {
-            setOnlineError(msg.message || 'Der opstod en fejl i rummet.');
-            // If auto-rejoin failed because room expired, clear saved room
-            const saved = loadSavedOnlineRoom();
-            if (saved && String(msg.message || '').includes('blev ikke fundet')) {
+            const errText = String(msg.message || 'Der opstod en fejl i rummet.');
+            setOnlineError(errText);
+            setIsConnectingOnline(false);
+
+            const isFatalJoinError =
+              errText.includes('blev ikke fundet') ||
+              errText.includes('allerede') ||
+              errText.includes('fyldt');
+            if (isFatalJoinError && phaseRef.current === 'TITLE') {
               saveOnlineRoom(null);
-              setHasSavedOnlineSession(false);
+              pendingJoinNameRef.current = '';
+              setTargetRoomCode('');
             }
             return;
           }
 
           if (msg.type === 'room:left') {
             saveOnlineRoom(null);
-            setHasSavedOnlineSession(false);
+            pendingJoinNameRef.current = '';
+            setTargetRoomCode('');
+            setIsConnectingOnline(false);
             setOnlineRoom(null);
             setActiveGame(null);
             setPhase('TITLE');
@@ -292,6 +301,7 @@ export default function App() {
           if (msg.type === 'room:state' && msg.room) {
             const room = msg.room as OnlineRoomSnapshot;
             setOnlineError(null);
+            setIsConnectingOnline(false);
             setOnlineRoom(room);
 
             const meInRoom = room.lobbyPlayers.find(
@@ -299,7 +309,6 @@ export default function App() {
             );
             if (meInRoom) {
               saveOnlineRoom({ roomCode: room.roomCode, playerName: meInRoom.name });
-              setHasSavedOnlineSession(true);
             }
 
             if (msg.sound) {
@@ -324,6 +333,10 @@ export default function App() {
       };
 
       ws.onclose = () => {
+        if (pingIntervalId !== null) {
+          window.clearInterval(pingIntervalId);
+          pingIntervalId = null;
+        }
         if (disposed) return;
         setIsSocketConnected(false);
         const delay = Math.min(5000, 800 * Math.pow(1.4, attempt));
@@ -336,6 +349,9 @@ export default function App() {
 
     return () => {
       disposed = true;
+      if (pingIntervalId !== null) {
+        window.clearInterval(pingIntervalId);
+      }
       if (reconnectTimerRef.current) {
         window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
@@ -344,7 +360,7 @@ export default function App() {
       wsRef.current = null;
       setIsSocketConnected(false);
     };
-  }, [wantsOnlineConnection, localClientId, recordFinishedGame, activeUrlRoomCode]);
+  }, [targetRoomCode, localClientId, recordFinishedGame]);
 
   const sendSocket = useCallback(
     (payload: Record<string, unknown>) => {
@@ -373,21 +389,62 @@ export default function App() {
   }, []);
 
   const handleCreateOnlineRoom = useCallback(
-    (playerName: string) => {
+    async (playerName: string) => {
       setOnlineError(null);
+      setIsConnectingOnline(true);
       savePlayerName(playerName);
-      sendSocket({ type: 'room:create', playerName });
+
+      try {
+        const res = await fetch('/api/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId: localClientId, playerName }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          roomCode?: string;
+          message?: string;
+        };
+        if (!res.ok || !data.roomCode) {
+          throw new Error(data.message || 'Kunne ikke oprette spillerum.');
+        }
+        pendingJoinNameRef.current = playerName;
+        setTargetRoomCode(data.roomCode);
+      } catch (err) {
+        setIsConnectingOnline(false);
+        setOnlineError(
+          err instanceof Error
+            ? err.message
+            : 'Kunne ikke oprette forbindelse til serveren.'
+        );
+      }
     },
-    [sendSocket]
+    [localClientId]
   );
 
   const handleJoinOnlineRoom = useCallback(
     (roomCode: string, playerName: string) => {
+      const cleanCode = roomCode.replace(/\D/g, '').slice(0, 6);
+      if (cleanCode.length < 4) {
+        setOnlineError('Indtast en gyldig rumkode på mindst 4 cifre.');
+        return;
+      }
       setOnlineError(null);
+      setIsConnectingOnline(true);
       savePlayerName(playerName);
-      sendSocket({ type: 'room:join', roomCode, playerName });
+      pendingJoinNameRef.current = playerName;
+
+      if (
+        targetRoomCode === cleanCode &&
+        wsRef.current &&
+        wsRef.current.readyState === WebSocket.OPEN
+      ) {
+        sendSocket({ type: 'room:join', roomCode: cleanCode, playerName });
+      } else {
+        setTargetRoomCode(cleanCode);
+      }
     },
-    [sendSocket]
+    [targetRoomCode, sendSocket]
   );
 
   const handleUpdateOnlineConfig = useCallback(
@@ -403,15 +460,16 @@ export default function App() {
 
   const handleLeaveOnlineRoom = useCallback(() => {
     saveOnlineRoom(null);
-    setHasSavedOnlineSession(false);
+    pendingJoinNameRef.current = '';
     setActiveUrlRoomCode('');
-    setTitleMode('vs_lars');
+    setIsConnectingOnline(false);
     if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
       window.history.replaceState({}, '', window.location.pathname);
     }
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       sendSocket({ type: 'room:leave' });
     }
+    setTargetRoomCode('');
     setOnlineRoom(null);
     setActiveGame(null);
     setPhase('TITLE');
@@ -723,7 +781,7 @@ export default function App() {
           initialPlayerName={loadSavedPlayerName()}
           initialRoomCode={activeUrlRoomCode}
           onlineError={onlineError}
-          isSocketConnected={isSocketConnected}
+          isConnectingOnline={isConnectingOnline}
           onToggleTheme={handleToggleTheme}
           onToggleMute={handleToggleMute}
           onResumeGame={handleResumeGame}
@@ -731,7 +789,6 @@ export default function App() {
           onStartNewGame={handleStartNewGame}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
-          onModeChange={setTitleMode}
           onOpenRules={() => setRulesOpen(true)}
           onOpenHighscores={() => setHighscoreModal({ open: true, tab: 'highscores' })}
           onOpenHistory={() => setHighscoreModal({ open: true, tab: 'history' })}

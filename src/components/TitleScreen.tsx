@@ -33,7 +33,7 @@ interface TitleScreenProps {
   initialPlayerName: string;
   initialRoomCode?: string;
   onlineError?: string | null;
-  isSocketConnected: boolean;
+  isConnectingOnline?: boolean;
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onResumeGame: () => void;
@@ -57,7 +57,7 @@ export function TitleScreen({
   initialPlayerName,
   initialRoomCode = '',
   onlineError,
-  isSocketConnected,
+  isConnectingOnline = false,
   onToggleTheme,
   onToggleMute,
   onResumeGame,
@@ -529,14 +529,14 @@ export function TitleScreen({
 
                 <button
                   type="button"
-                  disabled={!isSocketConnected}
+                  disabled={isConnectingOnline}
                   onClick={() =>
                     onCreateOnlineRoom(onlineName.trim() || 'Spiller 1')
                   }
                   className="w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl font-display font-bold text-base bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-40"
                 >
                   <Plus className="w-5 h-5" />
-                  Opret nyt spillerum
+                  {isConnectingOnline ? 'Opretter spillerum...' : 'Opret nyt spillerum'}
                 </button>
 
                 <div className="relative flex items-center py-1">
@@ -560,7 +560,7 @@ export function TitleScreen({
                   />
                   <button
                     type="button"
-                    disabled={!isSocketConnected || joinCode.trim().length < 4}
+                    disabled={isConnectingOnline || joinCode.trim().length < 4}
                     onClick={() =>
                       onJoinOnlineRoom(
                         joinCode.trim(),
@@ -573,9 +573,9 @@ export function TitleScreen({
                   </button>
                 </div>
 
-                {!isSocketConnected && (
+                {isConnectingOnline && (
                   <p className="text-[11px] text-center text-amber-600 dark:text-amber-300">
-                    Forbinder til spilserveren...
+                    Forbinder til spillerum...
                   </p>
                 )}
               </div>

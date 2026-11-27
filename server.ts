@@ -499,6 +499,48 @@ async function startServer() {
     res.json({ ok: true, rooms: rooms.size });
   });
 
+  app.post('/api/rooms', (req, res) => {
+    const clientId = String(req.body?.clientId || '').trim();
+    const cleanName =
+      String(req.body?.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
+    if (!clientId) {
+      res.status(400).json({ ok: false, message: 'Manglende clientId.' });
+      return;
+    }
+
+    const roomCode = generateRoomCode();
+    const now = Date.now();
+    const room: ServerRoom = {
+      roomCode,
+      hostClientId: clientId,
+      status: 'LOBBY',
+      aiDifficulty: 'taktisk',
+      includeLars: false,
+      lobbyPlayers: [
+        { clientId, name: cleanName, connected: false, isHost: true },
+      ],
+      chatMessages: [
+        {
+          id: `sys-${now}`,
+          senderClientId: 'system',
+          senderName: 'System',
+          avatarColor: '#38bdf8',
+          text: `${cleanName} oprettede rum ${roomCode}.`,
+          timestamp: now,
+        },
+      ],
+      game: null,
+      clients: new Map(),
+      timerId: null,
+      hostFailoverTimerId: null,
+      lastChatByClient: new Map(),
+      lastActivity: now,
+    };
+    rooms.set(roomCode, room);
+    schedulePersistRooms(true);
+    res.json({ ok: true, roomCode });
+  });
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
@@ -534,7 +576,14 @@ async function startServer() {
 
     ws.on('message', (raw) => {
       try {
-        const msg = JSON.parse(raw.toString());
+        const rawText = raw.toString();
+        if (rawText === 'ping') {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send('pong');
+          }
+          return;
+        }
+        const msg = JSON.parse(rawText);
         const clientId = typeof msg.clientId === 'string' ? msg.clientId : '';
         if (!clientId) return;
 
