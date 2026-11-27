@@ -31,6 +31,20 @@
   }
 }
 
+/* iPhone notch & home indicator safe areas */
+.safe-pt {
+  padding-top: max(0.625rem, env(safe-area-inset-top));
+}
+
+.safe-pb {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+}
+
+.safe-px {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
 /* Tactile geometric felt pattern inspired by classic blue dice board */
 .board-felt {
   background-color: #e6eef6;
@@ -72,23 +86,78 @@ html.dark .board-felt {
     );
 }
 
-@keyframes diceTumble {
+/* Real 3D tumbling cube throw animation */
+.die-scene {
+  perspective: 520px;
+}
+
+.die-cube {
+  transform-style: preserve-3d;
+}
+
+@keyframes dice3dThrow {
   0% {
-    transform: translate3d(0, -14px, 0) rotate(-14deg) scale(0.88);
-    opacity: 0.75;
+    transform: translate3d(0, -34px, 44px) rotateX(-380deg) rotateY(280deg) rotateZ(-95deg) scale(0.84);
+    opacity: 0.72;
   }
-  55% {
-    transform: translate3d(0, 3px, 0) rotate(6deg) scale(1.04);
+  58% {
+    transform: translate3d(0, 6px, 6px) rotateX(-24deg) rotateY(18deg) rotateZ(8deg) scale(1.04);
     opacity: 1;
   }
+  80% {
+    transform: translate3d(0, -4px, 12px) rotateX(8deg) rotateY(-6deg) rotateZ(-3deg) scale(0.99);
+  }
   100% {
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
   }
 }
 
-.animate-dice-tumble {
-  animation: diceTumble 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+@keyframes dice3dShadow {
+  0% {
+    transform: scale(0.62);
+    opacity: 0.25;
+  }
+  58% {
+    transform: scale(1.06);
+    opacity: 0.65;
+  }
+  80% {
+    transform: scale(0.92);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+}
+
+.animate-dice-3d {
+  animation: dice3dThrow 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-dice-shadow {
+  animation: dice3dShadow 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes taberStamp {
+  0% {
+    transform: scale(1.45) rotate(-8deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(0.96) rotate(-2.5deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-3deg);
+    opacity: 1;
+  }
+}
+
+.animate-taber-stamp {
+  animation: taberStamp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -97,8 +166,9 @@ html.dark .board-felt {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-dice-tumble {
+  .animate-dice-3d,
+  .animate-dice-shadow,
+  .animate-taber-stamp {
     animation: none !important;
   }
 }
-

@@ -84,6 +84,10 @@ export function saveTheme(theme: ThemeMode): void {
     } else {
       document.documentElement.classList.remove('dark');
     }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#092446' : '#eef3f8');
+    }
   } catch {
     // ignore storage errors
   }

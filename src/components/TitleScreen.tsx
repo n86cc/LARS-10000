@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { AIDifficulty, GameMode, GameState, ThemeMode } from '../types/game';
 import { LarsAvatar } from './LarsAvatar';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export interface StartGameConfig {
   mode: GameMode;
@@ -40,6 +41,7 @@ interface TitleScreenProps {
   onStartNewGame: (config: StartGameConfig) => void;
   onCreateOnlineRoom: (playerName: string) => void;
   onJoinOnlineRoom: (roomCode: string, playerName: string) => void;
+  onModeChange?: (mode: GameMode) => void;
   onOpenRules: () => void;
   onOpenHighscores: () => void;
   onOpenHistory: () => void;
@@ -63,6 +65,7 @@ export function TitleScreen({
   onStartNewGame,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
+  onModeChange,
   onOpenRules,
   onOpenHighscores,
   onOpenHistory,
@@ -87,6 +90,11 @@ export function TitleScreen({
       setJoinCode(initialRoomCode);
     }
   }, [initialRoomCode]);
+
+  const selectMode = (nextMode: GameMode) => {
+    setMode(nextMode);
+    onModeChange?.(nextMode);
+  };
 
   const handleAddPlayer = () => {
     if (mpPlayers.length >= 4) return;
@@ -141,37 +149,38 @@ export function TitleScreen({
   const hasLarsInMp = mpPlayers.some((p) => p.isLars);
 
   return (
-    <div className="min-h-[100dvh] board-felt flex flex-col justify-between px-4 py-4 sm:px-8 sm:py-6">
+    <div className="min-h-[100dvh] board-felt flex flex-col justify-between safe-pt safe-pb safe-px sm:px-8 sm:py-6">
       {/* Compact Game Shell Utility Strip */}
-      <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      <div className="w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={onOpenRules}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#13335e] text-slate-800 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#13335e] text-slate-800 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
           >
-            <BookOpen className="w-4 h-4 text-amber-500" />
-            Spilleregler
+            <BookOpen className="w-4 h-4 text-amber-500 shrink-0" />
+            <span>Spilleregler</span>
           </button>
           <button
             type="button"
             onClick={onOpenHighscores}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#13335e] text-slate-800 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#13335e] text-slate-800 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Award className="w-4 h-4 text-sky-500" />
-            Highscore
+            <Award className="w-4 h-4 text-sky-500 shrink-0" />
+            <span>Highscore</span>
           </button>
           <button
             type="button"
             onClick={onOpenHistory}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#13335e] text-slate-800 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#13335e] text-slate-800 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
           >
-            <History className="w-4 h-4 text-emerald-500" />
-            Historik{historyCount > 0 ? ` (${historyCount})` : ''}
+            <History className="w-4 h-4 text-emerald-500 shrink-0" />
+            <span>Historik{historyCount > 0 ? ` (${historyCount})` : ''}</span>
           </button>
+          <PWAInstallButton />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={onToggleMute}
@@ -194,15 +203,18 @@ export function TitleScreen({
       </div>
 
       {/* Main Centerpiece: Lars Host + Game Setup */}
-      <main className="w-full max-w-5xl mx-auto my-auto py-6 grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] gap-8 items-center">
+      <main className="w-full max-w-5xl mx-auto my-auto py-5 sm:py-6 grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] gap-6 sm:gap-8 items-center">
         {/* Left: Bespoke SVG Title Lockup & Lars Host Portrait */}
-        <div className="flex flex-col items-center lg:items-start text-center lg:text-left space-y-6">
+        <div className="flex flex-col items-center lg:items-start text-center lg:text-left space-y-5 sm:space-y-6">
           <div className="relative">
             <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-3xl overflow-hidden border-2 border-amber-400/70 shadow-[0_20px_50px_rgba(2,12,27,0.45)] bg-[#0d2749]">
               <img
-                src="/assets/aistudio/lars_47c49d6d.png"
+                src="/assets/lars-portrait.webp"
                 alt="Lars — vært for LARS:10000"
-                referrerPolicy="no-referrer"
+                width={344}
+                height={344}
+                fetchPriority="high"
+                decoding="sync"
                 className="w-full h-full object-cover object-top"
               />
             </div>
@@ -259,7 +271,7 @@ export function TitleScreen({
             </svg>
 
             <p className="text-sm sm:text-base text-slate-600 dark:text-sky-100/80 leading-relaxed text-balance">
-              Det taktiske terningespil med officielle særregler: åbning på 1.000, fordobling på 3 ens, Cameron og tre nul-ture med strafpoint.
+              10000 Special Edition
             </p>
           </div>
         </div>
@@ -306,8 +318,8 @@ export function TitleScreen({
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#081b34]">
               <button
                 type="button"
-                onClick={() => setMode('vs_lars')}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                onClick={() => selectMode('vs_lars')}
+                className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   mode === 'vs_lars'
                     ? 'bg-white dark:bg-[#163d70] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-sky-200/70 hover:text-slate-900 dark:hover:text-white'
@@ -318,8 +330,8 @@ export function TitleScreen({
               </button>
               <button
                 type="button"
-                onClick={() => setMode('local_multiplayer')}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                onClick={() => selectMode('local_multiplayer')}
+                className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   mode === 'local_multiplayer'
                     ? 'bg-white dark:bg-[#163d70] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-sky-200/70 hover:text-slate-900 dark:hover:text-white'
@@ -330,8 +342,8 @@ export function TitleScreen({
               </button>
               <button
                 type="button"
-                onClick={() => setMode('online_multiplayer')}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                onClick={() => selectMode('online_multiplayer')}
+                className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   mode === 'online_multiplayer'
                     ? 'bg-white dark:bg-[#163d70] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-sky-200/70 hover:text-slate-900 dark:hover:text-white'

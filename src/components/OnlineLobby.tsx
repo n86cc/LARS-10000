@@ -13,6 +13,7 @@ import {
 import type { AIDifficulty, OnlineRoomSnapshot } from '../types/game';
 import { AVATAR_COLORS } from '../engine/gameTransitions';
 import { LarsAvatar, PlayerAvatar } from './LarsAvatar';
+import { PlayerChat } from './PlayerChat';
 
 interface OnlineLobbyProps {
   room: OnlineRoomSnapshot;
@@ -22,6 +23,7 @@ interface OnlineLobbyProps {
   onUpdateConfig: (config: { includeLars?: boolean; aiDifficulty?: AIDifficulty }) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
+  onSendChat: (text: string) => void;
 }
 
 export function OnlineLobby({
@@ -32,6 +34,7 @@ export function OnlineLobby({
   onUpdateConfig,
   onStartGame,
   onLeaveRoom,
+  onSendChat,
 }: OnlineLobbyProps) {
   const [copied, setCopied] = useState(false);
 
@@ -73,7 +76,7 @@ export function OnlineLobby({
   };
 
   return (
-    <div className="min-h-[100dvh] board-felt flex flex-col justify-between px-4 py-5 sm:px-8 sm:py-6">
+    <div className="min-h-[100dvh] board-felt flex flex-col justify-between safe-pt safe-pb safe-px sm:px-8 sm:py-6">
       {/* Top Bar */}
       <div className="w-full max-w-3xl mx-auto flex items-center justify-between gap-4">
         <button
@@ -259,6 +262,14 @@ export function OnlineLobby({
               Venter på at værten starter spillet...
             </div>
           )}
+
+          {/* Lobby Player Chat */}
+          <PlayerChat
+            messages={room.chatMessages ?? []}
+            localClientId={localClientId}
+            onSendMessage={onSendChat}
+            variant="embedded"
+          />
         </div>
       </main>
 

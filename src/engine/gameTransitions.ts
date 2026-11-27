@@ -484,3 +484,55 @@ export function performZeroTurn(
     sound: res.gameOver ? 'victory' : null,
   };
 }
+
+/**
+ * Handles expiration of a human player's turn timer in online multiplayer.
+ * If turnScore meets minRequired, banks those points; otherwise records a 0-turn.
+ */
+export function performTurnTimeout(
+  game: GameState
+): { game: GameState; gameOver: boolean; sound: SoundCue | null } {
+  const idx = game.turn.playerIndex;
+  const current = game.players[idx];
+  const minRequired = current.isOnBoard ? 350 : 1000;
+
+  if (game.turn.rollCountInTurn > 0 && game.turn.turnScore >= minRequired) {
+    return performBank(game);
+  }
+
+  const nextZeros = current.consecutiveZeros + 1;
+  const hitPenalty = nextZeros >= 3;
+
+  const updatedPlayer: Player = {
+    ...current,
+    totalScore: hitPenalty ? current.totalScore - 1000 : current.totalScore,
+    consecutiveZeros: hitPenalty ? 0 : nextZeros,
+    roundScores: [...current.roundScores, 0],
+  };
+
+  const updatedPlayers = game.players.map((p, i) =>
+    i === idx ? updatedPlayer : p
+  );
+
+  const nextIdx = idx === updatedPlayers.length - 1 ? 0 : idx + 1;
+  const nextPlayer = updatedPlayers[nextIdx];
+  const notice = hitPenalty
+    ? `Tiden udløb for ${current.name} (3 nul-ture = -1.000 pt)! Nu er det ${nextPlayer.name}s tur.`
+    : `Tiden udløb for ${current.name} — nu er det ${nextPlayer.name}s tur.`;
+
+  const res = advanceOrEnd(
+    updatedPlayers,
+    idx,
+    game.turn.roundNumber,
+    game.finalRoundTriggered,
+    game.finalRoundTriggeredByIndex,
+    game,
+    notice
+  );
+
+  return {
+    game: res.game,
+    gameOver: res.gameOver,
+    sound: res.gameOver ? 'victory' : 'farkle',
+  };
+}

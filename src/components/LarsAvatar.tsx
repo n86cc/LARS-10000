@@ -5,12 +5,14 @@ interface LarsAvatarProps {
   className?: string;
   sizeClass?: string;
   alt?: string;
+  variant?: 'icon' | 'portrait';
 }
 
 export function LarsAvatar({
   className = '',
   sizeClass = 'w-12 h-12',
   alt = 'Lars — vært og terningmodstander',
+  variant = 'icon',
 }: LarsAvatarProps) {
   const [failed, setFailed] = useState(false);
 
@@ -25,11 +27,19 @@ export function LarsAvatar({
     );
   }
 
+  const src =
+    variant === 'portrait'
+      ? '/assets/lars-portrait.webp'
+      : '/assets/lars-avatar-96.webp';
+
   return (
     <img
-      src="/assets/aistudio/lars_47c49d6d.png"
+      src={src}
       alt={alt}
-      referrerPolicy="no-referrer"
+      width={variant === 'portrait' ? 344 : 96}
+      height={variant === 'portrait' ? 344 : 96}
+      decoding="async"
+      fetchPriority={variant === 'portrait' ? 'high' : 'auto'}
       onError={() => setFailed(true)}
       className={`${sizeClass} rounded-full object-cover object-top shrink-0 ${className}`}
     />
@@ -52,15 +62,23 @@ export function PlayerAvatar({
   className = '',
 }: PlayerAvatarProps) {
   if (isLars) {
-    return <LarsAvatar sizeClass={sizeClass} className={className} alt={`${name} (AI)`} />;
+    return (
+      <LarsAvatar
+        sizeClass={sizeClass}
+        className={className}
+        alt={`${name} (AI)`}
+        variant="icon"
+      />
+    );
   }
 
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('') || 'S';
+  const initials =
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || 'S';
 
   return (
     <div

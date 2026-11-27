@@ -1,11 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Award,
   BookOpen,
   Check,
+  Clock,
   Dices,
-  Lock,
+  MessageCircle,
   Moon,
   Sparkles,
   Sun,
@@ -13,7 +14,7 @@ import {
   VolumeX,
   AlertTriangle,
 } from 'lucide-react';
-import type { GameState, ThemeMode } from '../types/game';
+import type { ChatMessage, GameState, ThemeMode } from '../types/game';
 import {
   analyzeAvailableDice,
   evaluateSelection,
@@ -21,6 +22,42 @@ import {
 import { Die3D } from './Die3D';
 import { CircularGauge } from './CircularGauge';
 import { PlayerAvatar } from './LarsAvatar';
+import { PlayerChat } from './PlayerChat';
+
+function TurnTimerBadge({ deadline }: { deadline?: number | null }) {
+  const [secondsLeft, setSecondsLeft] = useState<number>(() =>
+    deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0
+  );
+
+  useEffect(() => {
+    if (!deadline) {
+      setSecondsLeft(0);
+      return;
+    }
+    const update = () => {
+      setSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    };
+    update();
+    const id = window.setInterval(update, 500);
+    return () => window.clearInterval(id);
+  }, [deadline]);
+
+  if (!deadline) return null;
+
+  const urgent = secondsLeft <= 10;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 font-mono tabular-nums text-xs font-bold px-2 py-0.5 rounded-lg ${
+        urgent
+          ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/40'
+          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30'
+      }`}
+    >
+      <Clock className="w-3 h-3" />
+      {secondsLeft}s
+    </span>
+  );
+}
 
 interface GameBoardProps {
   game: GameState;
@@ -28,6 +65,8 @@ interface GameBoardProps {
   isMuted: boolean;
   localClientId?: string;
   isSocketConnected?: boolean;
+  chatMessages?: ChatMessage[];
+  onSendChat?: (text: string) => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onExitToTitle: () => void;
@@ -36,7 +75,6 @@ interface GameBoardProps {
   onRoll: () => void;
   onToggleDie: (dieId: number) => void;
   onSelectBest: () => void;
-  onLockSelected: () => void;
   onBank: () => void;
 }
 
@@ -46,6 +84,8 @@ export function GameBoard({
   isMuted,
   localClientId,
   isSocketConnected = true,
+  chatMessages = [],
+  onSendChat,
   onToggleTheme,
   onToggleMute,
   onExitToTitle,
@@ -54,9 +94,21 @@ export function GameBoard({
   onRoll,
   onToggleDie,
   onSelectBest,
-  onLockSelected,
   onBank,
 }: GameBoardProps) {
+  const [chatOpen, setChatOpen] = useState(false);
+  const [seenChatCount, setSeenChatCount] = useState(chatMessages.length);
+
+  useEffect(() => {
+    if (chatOpen) {
+      setSeenChatCount(chatMessages.length);
+    }
+  }, [chatOpen, chatMessages.length]);
+
+  const unreadChatCount = chatOpen
+    ? 0
+    : Math.max(0, chatMessages.length - seenChatCount);
+
   const { players, turn, finalRoundTriggered } = game;
   const activePlayer = players[turn.playerIndex];
   const isOnline = game.mode === 'online_multiplayer';
@@ -114,7 +166,7 @@ export function GameBoard({
     turn.turnScore + (selectionEval?.isValid ? selectionEval.score : 0);
   const progressPct = Math.min(100, Math.round((projectedTurnScore / minRequired) * 100));
 
-  const canLock =
+  const hasValidSelection =
     isHumanTurn &&
     turn.subPhase === 'SELECTING_DICE' &&
     Boolean(selectionEval?.isValid && selectionEval.score > 0);
@@ -123,7 +175,11 @@ export function GameBoard({
     isHumanTurn &&
     (turn.subPhase === 'AWAITING_ROLL' ||
       turn.subPhase === 'HOT_DICE_CHOICE' ||
-      canLock);
+      hasValidSelection);
+
+  const isFullRoundRoll =
+    turn.subPhase === 'HOT_DICE_CHOICE' ||
+    (hasValidSelection && selectedDice.length === arenaDice.length);
 
   const canBank =
     isHumanTurn &&
@@ -142,7 +198,7 @@ export function GameBoard({
   return (
     <div className="min-h-[100dvh] board-felt flex flex-col">
       {/* Top HUD Bar */}
-      <header className="w-full max-w-[1440px] mx-auto flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 pt-2.5 pb-1.5">
+      <header className="w-full max-w-[1440px] mx-auto flex items-center justify-between gap-2 sm:gap-4 safe-pt safe-px sm:px-6 pb-1.5">
         <button
           type="button"
           onClick={onExitToTitle}
@@ -184,6 +240,22 @@ export function GameBoard({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {isOnline && onSendChat && (
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              aria-label="Åbn spillerchat"
+              title="Spillerchat"
+              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#143763] text-slate-700 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-500" />
+              {unreadChatCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white font-mono text-[10px] font-bold flex items-center justify-center shadow">
+                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenHighscores}
@@ -287,7 +359,7 @@ export function GameBoard({
       </div>
 
       {/* Main 3-Zone Responsive Game Table */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-1.5 sm:py-3 grid grid-cols-1 lg:grid-cols-[260px_1fr_290px] gap-3 sm:gap-5 items-stretch">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto safe-px safe-pb sm:px-6 py-1.5 sm:py-3 grid grid-cols-1 lg:grid-cols-[260px_1fr_290px] gap-3 sm:gap-5 items-stretch">
         {/* LEFT PANEL: Round/Score history, Radial Gauge, Locked Staircase */}
         <section
           aria-label="Turstatus og låste terninger"
@@ -404,7 +476,13 @@ export function GameBoard({
         >
           {/* Turn Banner + Live Tur-score bar (visible right above dice so mobile needs no scrolling) */}
           <div className="w-full max-w-lg space-y-2">
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 dark:bg-[#071f3d]/85 border border-slate-200/80 dark:border-sky-800/40">
+            <div
+              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors ${
+                turn.subPhase === 'FARKLE_PAUSE'
+                  ? 'bg-rose-500/15 dark:bg-rose-950/65 border-rose-500/70'
+                  : 'bg-white/80 dark:bg-[#071f3d]/85 border-slate-200/80 dark:border-sky-800/40'
+              }`}
+            >
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 truncate">
                   <span className="truncate">{activePlayer.name}s tur</span>
@@ -412,6 +490,7 @@ export function GameBoard({
                   <span className="shrink-0">
                     {activePlayer.isOnBoard ? 'Min. 350' : 'Åbner 1.000'}
                   </span>
+                  {isOnline && <TurnTimerBadge deadline={turn.turnDeadline} />}
                 </div>
                 <p
                   className={`text-xs sm:text-sm font-semibold truncate ${
@@ -456,10 +535,14 @@ export function GameBoard({
             </div>
           </div>
 
-          {/* Dice Grid */}
-          <div className="my-auto py-2 sm:py-4 flex flex-col items-center justify-center w-full">
+          {/* Dice Grid + Big Red TABER Sign on Zero Turn */}
+          <div className="relative my-auto py-2 sm:py-4 flex flex-col items-center justify-center w-full">
             {arenaDice.length > 0 ? (
-              <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5 max-w-[260px] sm:max-w-md">
+              <div
+                className={`flex flex-wrap items-center justify-center gap-3 sm:gap-5 max-w-[260px] sm:max-w-md transition-opacity duration-200 ${
+                  turn.subPhase === 'FARKLE_PAUSE' ? 'opacity-45' : 'opacity-100'
+                }`}
+              >
                 {arenaDice.map((die, idx) => {
                   const isScoring = scoringDieIds.has(die.id);
                   const isSelected = die.status === 'selected';
@@ -497,6 +580,27 @@ export function GameBoard({
                 <p className="text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-300">
                   Alle 6 terninger gav point! Kast alle 6 igen eller gem din score.
                 </p>
+              </div>
+            )}
+
+            {turn.subPhase === 'FARKLE_PAUSE' && (
+              <div
+                role="status"
+                aria-live="assertive"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center p-3 z-10"
+              >
+                <div className="animate-taber-stamp max-w-full px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-rose-600 text-white border-4 border-rose-200 shadow-[0_20px_50px_rgba(225,29,72,0.65)] text-center">
+                  <div className="font-display text-4xl sm:text-5xl font-black tracking-[0.14em] leading-none drop-shadow-sm">
+                    TABER
+                  </div>
+                  <p className="mt-1.5 text-xs sm:text-sm font-bold text-rose-100 text-balance">
+                    {activePlayer.consecutiveZeros + 1 >= 3
+                      ? '3. nul-tur i træk · −1.000 point!'
+                      : turn.turnScore > 0
+                        ? `Nul-slag · Mister ${turn.turnScore.toLocaleString('da-DK')} pt`
+                        : `Nul-slag · ${activePlayer.name}s tur er tabt (${activePlayer.consecutiveZeros + 1}/3)`}
+                  </p>
+                </div>
               </div>
             )}
           </div>
@@ -538,41 +642,24 @@ export function GameBoard({
             )}
           </div>
 
-          {/* UNIFIED ACTION DOCK: Directly below dice so players never scroll up and down */}
-          <div className="w-full max-w-lg p-2.5 sm:p-3 rounded-2xl bg-white/90 dark:bg-[#071f3d]/95 border border-slate-200/90 dark:border-sky-800/50 shadow-lg space-y-2">
-            <div className="grid grid-cols-[auto_1fr_auto] items-stretch gap-2">
-              <button
-                type="button"
-                onClick={onLockSelected}
-                disabled={!canLock}
-                title="Lås valgte terninger"
-                className="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-3 rounded-xl font-display font-bold text-xs sm:text-sm bg-slate-200 hover:bg-slate-300 dark:bg-[#143968] dark:hover:bg-[#1b4a85] text-slate-900 dark:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-              >
-                <Lock className="w-4 h-4" />
-                <span>LÅS</span>
-              </button>
-
+          {/* UNIFIED STICKY ACTION DOCK: Directly below dice & stays pinned on mobile */}
+          <div className="sticky bottom-2 z-20 lg:static w-full max-w-lg p-2.5 sm:p-3 rounded-2xl bg-white/95 dark:bg-[#071f3d]/95 backdrop-blur-md border border-slate-200/90 dark:border-sky-800/50 shadow-xl space-y-2">
+            <div className="grid grid-cols-2 items-stretch gap-2.5">
               <button
                 type="button"
                 onClick={onRoll}
                 disabled={!canRoll}
-                className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-display font-extrabold text-sm sm:text-base tracking-wide bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 shadow-md shadow-sky-500/25 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-display font-extrabold text-sm sm:text-base tracking-wide whitespace-nowrap bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 shadow-md shadow-sky-500/25 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Dices className="w-5 h-5 shrink-0" />
-                <span>
-                  {turn.subPhase === 'HOT_DICE_CHOICE'
-                    ? 'KAST ALLE 6'
-                    : canLock
-                      ? 'LÅS & KAST'
-                      : 'KAST'}
-                </span>
+                <span>{isFullRoundRoll ? 'KAST ALLE 6' : 'KAST'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onBank}
                 disabled={!canBank}
-                className={`flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-3 rounded-xl font-display font-extrabold text-xs sm:text-sm tracking-wide border-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                className={`flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl font-display font-extrabold text-sm sm:text-base tracking-wide whitespace-nowrap border-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   canBank
                     ? 'bg-amber-500 hover:bg-amber-400 border-amber-300 text-slate-950 shadow-md shadow-amber-500/25'
                     : 'bg-slate-100 dark:bg-[#0b2342] border-slate-300 dark:border-amber-500/35 text-slate-500 dark:text-sky-100/70'
@@ -671,6 +758,17 @@ export function GameBoard({
           </div>
         </section>
       </main>
+
+      {isOnline && onSendChat && (
+        <PlayerChat
+          messages={chatMessages}
+          localClientId={localClientId ?? ''}
+          onSendMessage={onSendChat}
+          variant="drawer"
+          isOpen={chatOpen}
+          onClose={() => setChatOpen(false)}
+        />
+      )}
     </div>
   );
 }

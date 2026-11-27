@@ -60,6 +60,8 @@ export interface TurnState {
   allTurnBatches: LockedBatch[];
   subPhase: TurnSubPhase;
   statusMessage: string;
+  /** Epoch ms deadline for current human action in online rooms */
+  turnDeadline?: number | null;
 }
 
 export type GameMode = 'vs_lars' | 'local_multiplayer' | 'online_multiplayer';
@@ -73,6 +75,16 @@ export interface OnlineLobbyPlayer {
   isHost: boolean;
 }
 
+export interface ChatMessage {
+  id: string;
+  senderClientId: string;
+  senderName: string;
+  avatarColor: string;
+  text: string;
+  timestamp: number;
+  isSystem?: boolean;
+}
+
 export interface OnlineRoomSnapshot {
   roomCode: string;
   hostClientId: string;
@@ -80,6 +92,7 @@ export interface OnlineRoomSnapshot {
   aiDifficulty: AIDifficulty;
   includeLars: boolean;
   lobbyPlayers: OnlineLobbyPlayer[];
+  chatMessages: ChatMessage[];
   game: GameState | null;
 }
 

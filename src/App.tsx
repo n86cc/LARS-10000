@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AIDifficulty,
+  ChatMessage,
   CompletedGameRecord,
+  GameMode,
   GamePhase,
   GameState,
   OnlineRoomSnapshot,
@@ -11,7 +13,6 @@ import type {
 import {
   createGameFromPlayers,
   performBank,
-  performLockSelected,
   performRoll,
   performSelectBest,
   performToggleDie,
@@ -36,11 +37,33 @@ import {
   saveTheme,
 } from './storage/persistence';
 import { TitleScreen, type StartGameConfig } from './components/TitleScreen';
-import { OnlineLobby } from './components/OnlineLobby';
-import { GameBoard } from './components/GameBoard';
-import { RulesModal } from './components/RulesModal';
-import { HighscoreModal } from './components/HighscoreModal';
-import { VictoryModal } from './components/VictoryModal';
+import { OfflineIndicator } from './components/PWAInstallButton';
+
+const OnlineLobby = lazy(() =>
+  import('./components/OnlineLobby').then((m) => ({ default: m.OnlineLobby }))
+);
+const GameBoard = lazy(() =>
+  import('./components/GameBoard').then((m) => ({ default: m.GameBoard }))
+);
+const RulesModal = lazy(() =>
+  import('./components/RulesModal').then((m) => ({ default: m.RulesModal }))
+);
+const HighscoreModal = lazy(() =>
+  import('./components/HighscoreModal').then((m) => ({ default: m.HighscoreModal }))
+);
+const VictoryModal = lazy(() =>
+  import('./components/VictoryModal').then((m) => ({ default: m.VictoryModal }))
+);
+
+function ScreenLoadingFallback() {
+  return (
+    <div className="min-h-[100dvh] board-felt flex items-center justify-center p-6">
+      <div className="px-5 py-3 rounded-2xl bg-white/90 dark:bg-[#0d2749]/95 border border-slate-200 dark:border-sky-800/60 shadow-lg text-sm font-semibold text-slate-700 dark:text-sky-100">
+        Indlæser spilbord...
+      </div>
+    </div>
+  );
+}
 
 function playSoundCue(cue: SoundCue | null | undefined) {
   if (!cue) return;
@@ -103,11 +126,11 @@ function toCompletedRecord(game: GameState): CompletedGameRecord {
 
 export default function App() {
   const localClientId = useMemo(() => getOrCreateClientId(), []);
-  const urlRoomCode = useMemo(() => {
+  const [activeUrlRoomCode, setActiveUrlRoomCode] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
     const params = new URLSearchParams(window.location.search);
     return (params.get('room') || '').replace(/\D/g, '').slice(0, 6);
-  }, []);
+  });
 
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [isMuted, setIsMuted] = useState<boolean>(() => {
@@ -121,6 +144,12 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const [phase, setPhase] = useState<GamePhase>('TITLE');
+  const [titleMode, setTitleMode] = useState<GameMode>(() =>
+    activeUrlRoomCode ? 'online_multiplayer' : 'vs_lars'
+  );
+  const [hasSavedOnlineSession, setHasSavedOnlineSession] = useState<boolean>(
+    () => Boolean(loadSavedOnlineRoom())
+  );
   const [lastConfig, setLastConfig] = useState<StartGameConfig | null>(null);
 
   const [isSocketConnected, setIsSocketConnected] = useState(false);
@@ -135,6 +164,14 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const recordedGamesRef = useRef<Set<string>>(new Set());
+  const autoJoinedUrlRoomRef = useRef<boolean>(false);
+
+  const wantsOnlineConnection =
+    Boolean(activeUrlRoomCode) ||
+    hasSavedOnlineSession ||
+    titleMode === 'online_multiplayer' ||
+    phase === 'ONLINE_LOBBY' ||
+    activeGame?.mode === 'online_multiplayer';
 
   const recordFinishedGame = useCallback((finished: GameState) => {
     if (recordedGamesRef.current.has(finished.id)) return;
@@ -160,8 +197,13 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [activeGame, phase]);
 
-  // WebSocket connection for online phone-to-phone multiplayer
+  // WebSocket connection opened ONLY when playing or preparing online multiplayer
   useEffect(() => {
+    if (!wantsOnlineConnection) {
+      setIsSocketConnected(false);
+      return;
+    }
+
     let disposed = false;
     let attempt = 0;
 
@@ -177,9 +219,26 @@ export default function App() {
         attempt = 0;
         setIsSocketConnected(true);
 
+        // Direct auto-join from ?room= invite link when player name is already saved
+        if (activeUrlRoomCode && !autoJoinedUrlRoomRef.current) {
+          const savedName = loadSavedPlayerName().trim();
+          if (savedName) {
+            autoJoinedUrlRoomRef.current = true;
+            ws.send(
+              JSON.stringify({
+                type: 'room:join',
+                clientId: localClientId,
+                roomCode: activeUrlRoomCode,
+                playerName: savedName,
+              })
+            );
+            return;
+          }
+        }
+
         // Auto-rejoin an active online session if this phone refreshed/unlocked
         const savedSession = loadSavedOnlineRoom();
-        if (savedSession && !urlRoomCode) {
+        if (savedSession && !activeUrlRoomCode) {
           ws.send(
             JSON.stringify({
               type: 'room:join',
@@ -201,15 +260,32 @@ export default function App() {
             const saved = loadSavedOnlineRoom();
             if (saved && String(msg.message || '').includes('blev ikke fundet')) {
               saveOnlineRoom(null);
+              setHasSavedOnlineSession(false);
             }
             return;
           }
 
           if (msg.type === 'room:left') {
             saveOnlineRoom(null);
+            setHasSavedOnlineSession(false);
             setOnlineRoom(null);
             setActiveGame(null);
             setPhase('TITLE');
+            return;
+          }
+
+          if (msg.type === 'room:chat_message' && msg.message) {
+            const chatMsg = msg.message as ChatMessage;
+            setOnlineRoom((prev) => {
+              if (!prev) return prev;
+              if (prev.chatMessages?.some((m) => m.id === chatMsg.id)) {
+                return prev;
+              }
+              return {
+                ...prev,
+                chatMessages: [...(prev.chatMessages ?? []), chatMsg].slice(-60),
+              };
+            });
             return;
           }
 
@@ -223,6 +299,7 @@ export default function App() {
             );
             if (meInRoom) {
               saveOnlineRoom({ roomCode: room.roomCode, playerName: meInRoom.name });
+              setHasSavedOnlineSession(true);
             }
 
             if (msg.sound) {
@@ -261,10 +338,13 @@ export default function App() {
       disposed = true;
       if (reconnectTimerRef.current) {
         window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
       }
       wsRef.current?.close();
+      wsRef.current = null;
+      setIsSocketConnected(false);
     };
-  }, [localClientId, recordFinishedGame, urlRoomCode]);
+  }, [wantsOnlineConnection, localClientId, recordFinishedGame, activeUrlRoomCode]);
 
   const sendSocket = useCallback(
     (payload: Record<string, unknown>) => {
@@ -323,14 +403,28 @@ export default function App() {
 
   const handleLeaveOnlineRoom = useCallback(() => {
     saveOnlineRoom(null);
+    setHasSavedOnlineSession(false);
+    setActiveUrlRoomCode('');
+    setTitleMode('vs_lars');
     if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
       window.history.replaceState({}, '', window.location.pathname);
     }
-    sendSocket({ type: 'room:leave' });
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      sendSocket({ type: 'room:leave' });
+    }
     setOnlineRoom(null);
     setActiveGame(null);
     setPhase('TITLE');
   }, [sendSocket]);
+
+  const handleSendChat = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      sendSocket({ type: 'room:chat', text: trimmed });
+    },
+    [sendSocket]
+  );
 
   // Local game start / resume
   const handleStartNewGame = useCallback((config: StartGameConfig) => {
@@ -401,7 +495,7 @@ export default function App() {
         }
         return res.game;
       });
-    }, 900);
+    }, 3000);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -437,19 +531,6 @@ export default function App() {
     setActiveGame((prev) => {
       if (!prev) return prev;
       const res = performSelectBest(prev);
-      if (res.sound) playSoundCue(res.sound);
-      return res.game;
-    });
-  }, [activeGame?.mode, sendSocket]);
-
-  const handleLockSelected = useCallback(() => {
-    if (activeGame?.mode === 'online_multiplayer') {
-      sendSocket({ type: 'game:action', action: 'lock_selected' });
-      return;
-    }
-    setActiveGame((prev) => {
-      if (!prev) return prev;
-      const res = performLockSelected(prev);
       if (res.sound) playSoundCue(res.sound);
       return res.game;
     });
@@ -640,7 +721,7 @@ export default function App() {
           isMuted={isMuted}
           historyCount={history.length}
           initialPlayerName={loadSavedPlayerName()}
-          initialRoomCode={urlRoomCode}
+          initialRoomCode={activeUrlRoomCode}
           onlineError={onlineError}
           isSocketConnected={isSocketConnected}
           onToggleTheme={handleToggleTheme}
@@ -650,6 +731,7 @@ export default function App() {
           onStartNewGame={handleStartNewGame}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
+          onModeChange={setTitleMode}
           onOpenRules={() => setRulesOpen(true)}
           onOpenHighscores={() => setHighscoreModal({ open: true, tab: 'highscores' })}
           onOpenHistory={() => setHighscoreModal({ open: true, tab: 'history' })}
@@ -657,58 +739,78 @@ export default function App() {
       )}
 
       {phase === 'ONLINE_LOBBY' && onlineRoom && (
-        <OnlineLobby
-          room={onlineRoom}
-          localClientId={localClientId}
-          isConnected={isSocketConnected}
-          errorMessage={onlineError}
-          onUpdateConfig={handleUpdateOnlineConfig}
-          onStartGame={handleStartOnlineGame}
-          onLeaveRoom={handleLeaveOnlineRoom}
-        />
+        <Suspense fallback={<ScreenLoadingFallback />}>
+          <OnlineLobby
+            room={onlineRoom}
+            localClientId={localClientId}
+            isConnected={isSocketConnected}
+            errorMessage={onlineError}
+            onUpdateConfig={handleUpdateOnlineConfig}
+            onStartGame={handleStartOnlineGame}
+            onLeaveRoom={handleLeaveOnlineRoom}
+            onSendChat={handleSendChat}
+          />
+        </Suspense>
       )}
 
       {(phase === 'PLAYING' || phase === 'GAME_OVER') && activeGame && (
-        <GameBoard
-          game={activeGame}
-          theme={theme}
-          isMuted={isMuted}
-          localClientId={localClientId}
-          isSocketConnected={isSocketConnected}
-          onToggleTheme={handleToggleTheme}
-          onToggleMute={handleToggleMute}
-          onExitToTitle={handleExitFromBoard}
-          onOpenRules={() => setRulesOpen(true)}
-          onOpenHighscores={() => setHighscoreModal({ open: true, tab: 'highscores' })}
-          onRoll={handleRoll}
-          onToggleDie={handleToggleDie}
-          onSelectBest={handleSelectBest}
-          onLockSelected={handleLockSelected}
-          onBank={handleBank}
-        />
+        <Suspense fallback={<ScreenLoadingFallback />}>
+          <GameBoard
+            game={activeGame}
+            theme={theme}
+            isMuted={isMuted}
+            localClientId={localClientId}
+            isSocketConnected={isSocketConnected}
+            chatMessages={onlineRoom?.chatMessages ?? []}
+            onSendChat={
+              activeGame.mode === 'online_multiplayer' ? handleSendChat : undefined
+            }
+            onToggleTheme={handleToggleTheme}
+            onToggleMute={handleToggleMute}
+            onExitToTitle={handleExitFromBoard}
+            onOpenRules={() => setRulesOpen(true)}
+            onOpenHighscores={() => setHighscoreModal({ open: true, tab: 'highscores' })}
+            onRoll={handleRoll}
+            onToggleDie={handleToggleDie}
+            onSelectBest={handleSelectBest}
+            onBank={handleBank}
+          />
+        </Suspense>
       )}
 
       {phase === 'GAME_OVER' && activeGame && (
-        <VictoryModal
-          game={activeGame}
-          isOnlineHost={
-            activeGame.mode !== 'online_multiplayer' ||
-            onlineRoom?.hostClientId === localClientId
-          }
-          onPlayAgain={handlePlayAgain}
-          onReturnToTitle={handleExitFromBoard}
-        />
+        <Suspense fallback={null}>
+          <VictoryModal
+            game={activeGame}
+            isOnlineHost={
+              activeGame.mode !== 'online_multiplayer' ||
+              onlineRoom?.hostClientId === localClientId
+            }
+            onPlayAgain={handlePlayAgain}
+            onReturnToTitle={handleExitFromBoard}
+          />
+        </Suspense>
       )}
 
-      <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />
+      {rulesOpen && (
+        <Suspense fallback={null}>
+          <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />
+        </Suspense>
+      )}
 
-      <HighscoreModal
-        isOpen={highscoreModal.open}
-        initialTab={highscoreModal.tab}
-        history={history}
-        onClearHistory={handleClearHistory}
-        onClose={() => setHighscoreModal((s) => ({ ...s, open: false }))}
-      />
+      {highscoreModal.open && (
+        <Suspense fallback={null}>
+          <HighscoreModal
+            isOpen={highscoreModal.open}
+            initialTab={highscoreModal.tab}
+            history={history}
+            onClearHistory={handleClearHistory}
+            onClose={() => setHighscoreModal((s) => ({ ...s, open: false }))}
+          />
+        </Suspense>
+      )}
+
+      <OfflineIndicator />
     </>
   );
 }

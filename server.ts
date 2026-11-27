@@ -1,21 +1,25 @@
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import type {
   AIDifficulty,
+  ChatMessage,
   OnlineLobbyPlayer,
   OnlineRoomSnapshot,
   SoundCue,
 } from './src/types/game.ts';
 import {
+  AVATAR_COLORS,
   createGameFromPlayers,
   performBank,
   performLockSelected,
   performRoll,
   performSelectBest,
   performToggleDie,
+  performTurnTimeout,
   performZeroTurn,
 } from './src/engine/gameTransitions.ts';
 import { decideAIMove } from './src/engine/ai.ts';
@@ -24,21 +28,125 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-interface ServerRoom {
+const DATA_DIR = path.join(__dirname, '.data');
+const ROOMS_STORE_PATH = path.join(DATA_DIR, 'rooms.json');
+const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
+const TURN_TIMEOUT_MS = 45_000;
+const HOST_FAILOVER_GRACE_MS = 10_000;
+
+interface PersistedRoomData {
   roomCode: string;
   hostClientId: string;
   status: 'LOBBY' | 'PLAYING' | 'GAME_OVER';
   aiDifficulty: AIDifficulty;
   includeLars: boolean;
   lobbyPlayers: OnlineLobbyPlayer[];
+  chatMessages: ChatMessage[];
   game: ReturnType<typeof createGameFromPlayers> | null;
+  lastActivity: number;
+}
+
+interface ServerRoom extends PersistedRoomData {
   clients: Map<string, WebSocket>;
   timerId: ReturnType<typeof setTimeout> | null;
-  lastActivity: number;
+  hostFailoverTimerId: ReturnType<typeof setTimeout> | null;
+  lastChatByClient: Map<string, number>;
 }
 
 const rooms = new Map<string, ServerRoom>();
 const socketMeta = new Map<WebSocket, { clientId: string; roomCode: string | null }>();
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function serializeRoomsToDiskSync() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const list: PersistedRoomData[] = [];
+    for (const room of rooms.values()) {
+      list.push({
+        roomCode: room.roomCode,
+        hostClientId: room.hostClientId,
+        status: room.status,
+        aiDifficulty: room.aiDifficulty,
+        includeLars: room.includeLars,
+        lobbyPlayers: room.lobbyPlayers,
+        chatMessages: room.chatMessages,
+        game: room.game,
+        lastActivity: room.lastActivity,
+      });
+    }
+    const tmpPath = `${ROOMS_STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(list), 'utf8');
+    fs.renameSync(tmpPath, ROOMS_STORE_PATH);
+  } catch (err) {
+    console.error('Failed to persist rooms:', err);
+  }
+}
+
+function schedulePersistRooms(immediate = false) {
+  if (immediate) {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    serializeRoomsToDiskSync();
+    return;
+  }
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    serializeRoomsToDiskSync();
+  }, 180);
+}
+
+function restoreRoomsFromDisk() {
+  try {
+    if (!fs.existsSync(ROOMS_STORE_PATH)) return;
+    const raw = fs.readFileSync(ROOMS_STORE_PATH, 'utf8');
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as PersistedRoomData[];
+    if (!Array.isArray(parsed)) return;
+    const cutoff = Date.now() - ROOM_TTL_MS;
+
+    for (const item of parsed) {
+      if (!item || !item.roomCode || item.lastActivity < cutoff) continue;
+      const lobbyPlayers = (item.lobbyPlayers ?? []).map((p) => ({
+        ...p,
+        connected: false,
+      }));
+      const game = item.game
+        ? {
+            ...item.game,
+            players: item.game.players.map((p) =>
+              p.type === 'human' ? { ...p, connected: false } : p
+            ),
+          }
+        : null;
+
+      const room: ServerRoom = {
+        roomCode: item.roomCode,
+        hostClientId: item.hostClientId,
+        status: item.status,
+        aiDifficulty: item.aiDifficulty ?? 'taktisk',
+        includeLars: Boolean(item.includeLars),
+        lobbyPlayers,
+        chatMessages: Array.isArray(item.chatMessages) ? item.chatMessages.slice(-60) : [],
+        game,
+        lastActivity: item.lastActivity,
+        clients: new Map(),
+        timerId: null,
+        hostFailoverTimerId: null,
+        lastChatByClient: new Map(),
+      };
+      rooms.set(room.roomCode, room);
+    }
+    if (rooms.size > 0) {
+      console.log(`Restored ${rooms.size} room(s) from persistent storage.`);
+    }
+  } catch (err) {
+    console.error('Failed to restore rooms from disk:', err);
+  }
+}
 
 function generateRoomCode(): string {
   for (let i = 0; i < 40; i++) {
@@ -56,6 +164,7 @@ function toSnapshot(room: ServerRoom): OnlineRoomSnapshot {
     aiDifficulty: room.aiDifficulty,
     includeLars: room.includeLars,
     lobbyPlayers: room.lobbyPlayers,
+    chatMessages: room.chatMessages,
     game: room.game,
   };
 }
@@ -68,6 +177,7 @@ function sendJson(ws: WebSocket, payload: unknown) {
 
 function broadcastRoom(room: ServerRoom, sound: SoundCue | null = null) {
   room.lastActivity = Date.now();
+  schedulePersistRooms();
   const payload = {
     type: 'room:state',
     room: toSnapshot(room),
@@ -78,10 +188,80 @@ function broadcastRoom(room: ServerRoom, sound: SoundCue | null = null) {
   }
 }
 
+function appendSystemMessage(room: ServerRoom, text: string) {
+  const msg: ChatMessage = {
+    id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    senderClientId: 'system',
+    senderName: 'Spilvært',
+    avatarColor: '#0284c7',
+    text,
+    timestamp: Date.now(),
+    isSystem: true,
+  };
+  room.chatMessages = [...room.chatMessages, msg].slice(-60);
+  const payload = { type: 'room:chat_message', message: msg };
+  for (const ws of room.clients.values()) {
+    sendJson(ws, payload);
+  }
+}
+
 function clearRoomTimer(room: ServerRoom) {
   if (room.timerId) {
     clearTimeout(room.timerId);
     room.timerId = null;
+  }
+}
+
+function clearHostFailoverTimer(room: ServerRoom) {
+  if (room.hostFailoverTimerId) {
+    clearTimeout(room.hostFailoverTimerId);
+    room.hostFailoverTimerId = null;
+  }
+}
+
+function promoteNextHost(room: ServerRoom, announce = true): boolean {
+  const nextHost =
+    room.lobbyPlayers.find((p) => p.clientId !== room.hostClientId && p.connected) ??
+    room.lobbyPlayers.find((p) => p.clientId !== room.hostClientId);
+
+  if (!nextHost) return false;
+
+  room.hostClientId = nextHost.clientId;
+  room.lobbyPlayers = room.lobbyPlayers.map((p) => ({
+    ...p,
+    isHost: p.clientId === nextHost.clientId,
+  }));
+
+  if (announce) {
+    appendSystemMessage(room, `${nextHost.name} er nu vært i rummet.`);
+  }
+  return true;
+}
+
+function refreshHumanTurnDeadline(room: ServerRoom, reset = true) {
+  if (!room.game || room.status !== 'PLAYING') return;
+  const activePlayer = room.game.players[room.game.turn.playerIndex];
+  if (
+    activePlayer.type === 'human' &&
+    room.game.turn.subPhase !== 'FARKLE_PAUSE'
+  ) {
+    if (reset || !room.game.turn.turnDeadline) {
+      room.game = {
+        ...room.game,
+        turn: {
+          ...room.game.turn,
+          turnDeadline: Date.now() + TURN_TIMEOUT_MS,
+        },
+      };
+    }
+  } else if (room.game.turn.turnDeadline) {
+    room.game = {
+      ...room.game,
+      turn: {
+        ...room.game.turn,
+        turnDeadline: null,
+      },
+    };
   }
 }
 
@@ -99,10 +279,12 @@ function scheduleRoomAutomation(room: ServerRoom) {
       room.game = res.game;
       if (res.gameOver) {
         room.status = 'GAME_OVER';
+      } else {
+        refreshHumanTurnDeadline(room, true);
       }
       broadcastRoom(room, res.sound);
       scheduleRoomAutomation(room);
-    }, 900);
+    }, 3000);
     return;
   }
 
@@ -160,6 +342,8 @@ function scheduleRoomAutomation(room: ServerRoom) {
             room.game = res.game;
             if (res.gameOver) {
               room.status = 'GAME_OVER';
+            } else {
+              refreshHumanTurnDeadline(room, true);
             }
             broadcastRoom(room, res.sound);
           } else {
@@ -171,6 +355,33 @@ function scheduleRoomAutomation(room: ServerRoom) {
         }, 380);
       }
     }
+    return;
+  }
+
+  // Human turn time limit enforcement
+  refreshHumanTurnDeadline(room, false);
+  const deadline = room.game.turn.turnDeadline;
+  if (deadline) {
+    const remainingMs = Math.max(200, deadline - Date.now());
+    room.timerId = setTimeout(() => {
+      if (!room.game || room.status !== 'PLAYING') return;
+      const currentActive = room.game.players[room.game.turn.playerIndex];
+      if (currentActive.type !== 'human') return;
+
+      const res = performTurnTimeout(room.game);
+      room.game = res.game;
+      if (res.gameOver) {
+        room.status = 'GAME_OVER';
+      } else {
+        refreshHumanTurnDeadline(room, true);
+      }
+      appendSystemMessage(
+        room,
+        `Tiden udløb for ${currentActive.name} — turen går videre.`
+      );
+      broadcastRoom(room, res.sound);
+      scheduleRoomAutomation(room);
+    }, remainingMs);
   }
 }
 
@@ -186,13 +397,19 @@ function detachClientFromCurrentRoom(ws: WebSocket, removeFromLobby: boolean) {
     room.clients.delete(meta.clientId);
   }
 
+  const leavingPlayer = room.lobbyPlayers.find((p) => p.clientId === meta.clientId);
+
   if (room.status === 'LOBBY' && removeFromLobby) {
     room.lobbyPlayers = room.lobbyPlayers.filter((p) => p.clientId !== meta.clientId);
-    if (room.hostClientId === meta.clientId && room.lobbyPlayers.length > 0) {
-      room.hostClientId = room.lobbyPlayers[0].clientId;
-      room.lobbyPlayers[0].isHost = true;
+    if (leavingPlayer) {
+      appendSystemMessage(room, `${leavingPlayer.name} forlod rummet.`);
     }
-  } else {
+    if (room.hostClientId === meta.clientId && room.lobbyPlayers.length > 0) {
+      clearHostFailoverTimer(room);
+      promoteNextHost(room, true);
+    }
+  } else if (removeFromLobby) {
+    // Explicit leave during/after game
     room.lobbyPlayers = room.lobbyPlayers.map((p) =>
       p.clientId === meta.clientId ? { ...p, connected: false } : p
     );
@@ -204,29 +421,77 @@ function detachClientFromCurrentRoom(ws: WebSocket, removeFromLobby: boolean) {
         ),
       };
     }
+    if (leavingPlayer) {
+      appendSystemMessage(room, `${leavingPlayer.name} forlod spillet.`);
+    }
+    if (room.hostClientId === meta.clientId) {
+      clearHostFailoverTimer(room);
+      promoteNextHost(room, true);
+    }
+  } else {
+    // Socket dropped unexpectedly: mark disconnected and schedule host failover if needed
+    room.lobbyPlayers = room.lobbyPlayers.map((p) =>
+      p.clientId === meta.clientId ? { ...p, connected: false } : p
+    );
+    if (room.game) {
+      room.game = {
+        ...room.game,
+        players: room.game.players.map((p) =>
+          p.clientId === meta.clientId ? { ...p, connected: false } : p
+        ),
+      };
+    }
+    if (
+      room.hostClientId === meta.clientId &&
+      room.lobbyPlayers.some((p) => p.clientId !== meta.clientId && p.connected)
+    ) {
+      clearHostFailoverTimer(room);
+      room.hostFailoverTimerId = setTimeout(() => {
+        room.hostFailoverTimerId = null;
+        const hostStillOffline = !room.lobbyPlayers.find(
+          (p) => p.clientId === room.hostClientId
+        )?.connected;
+        if (hostStillOffline && promoteNextHost(room, true)) {
+          broadcastRoom(room);
+        }
+      }, HOST_FAILOVER_GRACE_MS);
+    }
   }
 
   if (room.lobbyPlayers.length === 0 && room.clients.size === 0) {
     clearRoomTimer(room);
+    clearHostFailoverTimer(room);
     rooms.delete(room.roomCode);
+    schedulePersistRooms(true);
     return;
   }
 
   broadcastRoom(room);
 }
 
-// Cleanup stale rooms every 30 minutes
+// Cleanup stale rooms every 15 minutes
 setInterval(() => {
-  const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+  const cutoff = Date.now() - ROOM_TTL_MS;
+  let removed = false;
   for (const [code, room] of rooms.entries()) {
     if (room.clients.size === 0 && room.lastActivity < cutoff) {
       clearRoomTimer(room);
+      clearHostFailoverTimer(room);
       rooms.delete(code);
+      removed = true;
     }
   }
-}, 30 * 60 * 1000);
+  if (removed) schedulePersistRooms(true);
+}, 15 * 60 * 1000);
 
 async function startServer() {
+  restoreRoomsFromDisk();
+  for (const room of rooms.values()) {
+    if (room.status === 'PLAYING' && room.game) {
+      scheduleRoomAutomation(room);
+    }
+  }
+
   const app = express();
   app.use(express.json());
 
@@ -235,7 +500,20 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    try {
+      const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+      if (pathname === '/ws') {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit('connection', ws, req);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
 
   wss.on('connection', (ws: WebSocket) => {
     let isAlive = true;
@@ -267,7 +545,8 @@ async function startServer() {
 
         if (msg.type === 'room:create') {
           detachClientFromCurrentRoom(ws, true);
-          const cleanName = String(msg.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
+          const cleanName =
+            String(msg.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
           const roomCode = generateRoomCode();
           const room: ServerRoom = {
             roomCode,
@@ -278,9 +557,22 @@ async function startServer() {
             lobbyPlayers: [
               { clientId, name: cleanName, connected: true, isHost: true },
             ],
+            chatMessages: [
+              {
+                id: `sys-${Date.now()}`,
+                senderClientId: 'system',
+                senderName: 'Spilvært',
+                avatarColor: '#0284c7',
+                text: `${cleanName} oprettede rum ${roomCode}.`,
+                timestamp: Date.now(),
+                isSystem: true,
+              },
+            ],
             game: null,
             clients: new Map([[clientId, ws]]),
             timerId: null,
+            hostFailoverTimerId: null,
+            lastChatByClient: new Map(),
             lastActivity: Date.now(),
           };
           rooms.set(roomCode, room);
@@ -335,6 +627,9 @@ async function startServer() {
             if (msg.playerName && room.status === 'LOBBY') {
               existingLobbyPlayer.name = cleanName;
             }
+            if (room.hostClientId === clientId) {
+              clearHostFailoverTimer(room);
+            }
           } else {
             room.lobbyPlayers.push({
               clientId,
@@ -342,6 +637,7 @@ async function startServer() {
               connected: true,
               isHost: room.hostClientId === clientId,
             });
+            appendSystemMessage(room, `${cleanName} kom ind i rummet.`);
           }
 
           if (room.game) {
@@ -367,6 +663,38 @@ async function startServer() {
         if (msg.type === 'room:leave') {
           detachClientFromCurrentRoom(ws, true);
           sendJson(ws, { type: 'room:left' });
+          return;
+        }
+
+        if (msg.type === 'room:chat') {
+          const text = String(msg.text || '').trim().slice(0, 240);
+          if (!text) return;
+
+          const now = Date.now();
+          const lastChat = room.lastChatByClient.get(clientId) ?? 0;
+          if (now - lastChat < 350) return;
+          room.lastChatByClient.set(clientId, now);
+
+          const pIdx = room.lobbyPlayers.findIndex((p) => p.clientId === clientId);
+          if (pIdx === -1) return;
+          const sender = room.lobbyPlayers[pIdx];
+
+          const chatMsg: ChatMessage = {
+            id: `msg-${now}-${Math.random().toString(36).slice(2, 6)}`,
+            senderClientId: clientId,
+            senderName: sender.name,
+            avatarColor: AVATAR_COLORS[pIdx % AVATAR_COLORS.length],
+            text,
+            timestamp: now,
+          };
+          room.chatMessages = [...room.chatMessages, chatMsg].slice(-60);
+          room.lastActivity = now;
+          schedulePersistRooms();
+
+          const payload = { type: 'room:chat_message', message: chatMsg };
+          for (const clientWs of room.clients.values()) {
+            sendJson(clientWs, payload);
+          }
           return;
         }
 
@@ -429,6 +757,7 @@ async function startServer() {
             players: playersList,
           });
           room.status = 'PLAYING';
+          refreshHumanTurnDeadline(room, true);
           broadcastRoom(room);
           scheduleRoomAutomation(room);
           return;
@@ -452,6 +781,7 @@ async function startServer() {
 
           let sound: SoundCue | null = null;
           let gameOver = false;
+          let resetTimer = false;
 
           if (msg.action === 'toggle_die' && typeof msg.dieId === 'number') {
             const res = performToggleDie(room.game, msg.dieId);
@@ -465,25 +795,32 @@ async function startServer() {
             const res = performLockSelected(room.game);
             room.game = res.game;
             sound = res.sound;
+            resetTimer = true;
           } else if (msg.action === 'roll') {
             const res = performRoll(room.game);
             room.game = res.game;
             sound = res.sound;
+            resetTimer = true;
           } else if (msg.action === 'bank') {
             const res = performBank(room.game);
             room.game = res.game;
             gameOver = res.gameOver;
             sound = res.sound;
+            resetTimer = true;
           } else {
             return;
           }
 
           if (gameOver) {
             room.status = 'GAME_OVER';
+          } else if (resetTimer) {
+            refreshHumanTurnDeadline(room, true);
           }
 
           broadcastRoom(room, sound);
-          scheduleRoomAutomation(room);
+          if (resetTimer || gameOver) {
+            scheduleRoomAutomation(room);
+          }
         }
       } catch (err) {
         console.error('WebSocket message error:', err);
@@ -500,17 +837,61 @@ async function startServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ws: { server, path: '/__vite_hmr' },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
     const distDir = path.join(__dirname, 'dist');
-    app.use(express.static(distDir));
+    const distAssetsDir = path.join(distDir, 'assets');
+
+    // Long immutable cache for hashed JS/CSS/font bundles and static assets
+    app.use(
+      '/assets',
+      express.static(distAssetsDir, {
+        maxAge: '365d',
+        immutable: true,
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.webp') || filePath.endsWith('.pdf')) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('manifest.webmanifest')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  const flushAndExit = () => {
+    serializeRoomsToDiskSync();
+    process.exit(0);
+  };
+  process.on('SIGINT', flushAndExit);
+  process.on('SIGTERM', flushAndExit);
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`LARS:10000 server listening on http://0.0.0.0:${PORT}`);

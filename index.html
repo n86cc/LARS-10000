@@ -2,25 +2,49 @@
 <html lang="da" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LARS:10000 — Farkle Special Edition</title>
-    <meta name="description" content="LARS:10000 — Det taktiske terningespil med officielle særregler. Spil mod Lars (AI) eller venner i lokal multiplayer." />
-    <meta property="og:title" content="LARS:10000 — Farkle Special Edition" />
-    <meta property="og:description" content="Spil LARS:10000 mod computeren eller venner med særregler, fordobling, highscore og spilhistorik." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
+    <title>LARS:10000 — Farkle Special Edition</title>
+    <meta
+      name="description"
+      content="LARS:10000 — Det taktiske terningespil med officielle særregler. Spil mod Lars (AI) eller venner i multiplayer."
+    />
+    <meta name="theme-color" content="#092446" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="LARS:10000" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      as="image"
+      type="image/webp"
+      href="/assets/lars-portrait.webp"
+      fetchpriority="high"
+    />
+    <meta property="og:title" content="LARS:10000 — Farkle Special Edition" />
+    <meta
+      property="og:description"
+      content="Spil LARS:10000 mod computeren eller venner med særregler, fordobling, highscore og spilhistorik."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/og-image.jpg" />
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('lars10000_theme');
           if (saved === 'light') {
             document.documentElement.classList.remove('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#eef3f8');
           } else {
             document.documentElement.classList.add('dark');
           }
