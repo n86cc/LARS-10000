@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type AnimationEvent } from 'react';
 import type { DieValue } from '../types/game';
 
 interface Die3DProps {
@@ -17,6 +17,9 @@ interface Die3DProps {
   onClick?: () => void;
   ariaLabel?: string;
 }
+
+const STAGGER_MS = 60;
+const FACE_SWAP_MS = 260;
 
 const PIP_POSITIONS: Record<DieValue, Array<[number, number]>> = {
   1: [[50, 50]],
@@ -51,6 +54,10 @@ const PIP_POSITIONS: Record<DieValue, Array<[number, number]>> = {
     [72, 75],
   ],
 };
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 function DieFaceSvg({ value, pipRadius }: { value: DieValue; pipRadius: number }) {
   const pips = PIP_POSITIONS[value];
@@ -114,9 +121,9 @@ export const Die3D = memo(function Die3D({
   value,
   size = 'lg',
   isScoring = false,
-  isSelected = false,
   isLocked = false,
   isDimmed = false,
+  isSelected = false,
   rollNonce = 0,
   staggerIndex = 0,
   disabled = false,
@@ -128,13 +135,49 @@ export const Die3D = memo(function Die3D({
   const pipRadius = size === 'xs' ? 9.2 : size === 'sm' ? 8.5 : 8.2;
   const canClick = Boolean((onSelect && dieId !== undefined) || onClick);
 
+  const lastNonce = useRef(rollNonce);
+  const faceRef = useRef(value);
+  const [faceValue, setFaceValue] = useState(value);
+  const [rolling, setRolling] = useState(false);
+
+  useLayoutEffect(() => {
+    if (rollNonce <= 0 || rollNonce === lastNonce.current) return;
+    lastNonce.current = rollNonce;
+    setRolling(false);
+    const frame = requestAnimationFrame(() => {
+      setRolling(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [rollNonce]);
+
+  useEffect(() => {
+    if (value === faceRef.current) return;
+    if (prefersReducedMotion() || rollNonce <= 0) {
+      faceRef.current = value;
+      setFaceValue(value);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      faceRef.current = value;
+      setFaceValue(value);
+    }, FACE_SWAP_MS + staggerIndex * STAGGER_MS);
+    return () => window.clearTimeout(t);
+  }, [value, rollNonce, staggerIndex]);
+
   const handlePress = () => {
-    if (disabled) return;
+    if (disabled || rolling) return;
     if (onSelect && dieId !== undefined) {
       onSelect(dieId);
     } else if (onClick) {
       onClick();
     }
+  };
+
+  const handleThrowEnd = (event: AnimationEvent<HTMLButtonElement>) => {
+    if (!event.animationName.startsWith('dice3dThrow') && event.animationName !== 'diceReducedFade') {
+      return;
+    }
+    setRolling(false);
   };
 
   // Compact 2D badge dice for locked staircase / horizontal strip
@@ -164,18 +207,20 @@ export const Die3D = memo(function Die3D({
   }
 
   // Real 3D perspective cube for arena dice
-  const adjacent = getAdjacentFaces(value);
-  const stateClasses = isSelected
-    ? '-translate-y-2 scale-[1.05]'
-    : isScoring && !isLocked
-      ? 'hover:-translate-y-1'
-      : isDimmed
-        ? 'opacity-65'
-        : 'hover:-translate-y-0.5';
+  const adjacent = getAdjacentFaces(faceValue);
+  const liftClass = rolling
+    ? 'die-lift-rolling'
+    : isSelected
+      ? 'die-lift-selected'
+      : isScoring && !isLocked
+        ? 'die-lift-hover'
+        : isDimmed
+          ? ''
+          : 'die-lift-hover';
 
   const interactiveClasses =
-    canClick && !disabled
-      ? 'cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-amber-400'
+    canClick && !disabled && !rolling
+      ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-amber-400'
       : 'cursor-default';
 
   const frontRing = isSelected
@@ -185,114 +230,116 @@ export const Die3D = memo(function Die3D({
       : 'shadow-[0_8px_18px_rgba(2,12,27,0.34),inset_0_1px_1.5px_rgba(255,255,255,0.95),inset_0_-3px_5px_rgba(15,23,42,0.14)]';
 
   // Half-depth matches half width: 30px on mobile (w-15 = 60px), 40px on sm+ (w-20 = 80px)
-  const delayStyle =
-    rollNonce > 0 ? { animationDelay: `${staggerIndex * 32}ms` } : undefined;
+  const delayMs = staggerIndex * STAGGER_MS;
+  const delayStyle = rolling ? { animationDelay: `${delayMs}ms` } : undefined;
   const throwVariant = ((dieId ?? staggerIndex) + rollNonce) % 4;
-  const throwAnimClass = rollNonce > 0 ? `animate-dice-3d-${throwVariant}` : '';
+  const throwAnimClass = rolling ? `animate-dice-3d-${throwVariant}` : 'die-cube-resting';
+  const dimClass = isDimmed && !rolling ? 'opacity-65' : '';
 
   return (
     <div className="relative die-scene w-15 h-15 sm:w-20 sm:h-20">
       {/* Ground shadow beneath the 3D cube */}
       <div
-        key={`shadow-${rollNonce}-${value}`}
         aria-hidden="true"
         style={delayStyle}
         className={`pointer-events-none absolute -bottom-1.5 left-1.5 right-1.5 h-3.5 rounded-full bg-slate-950/50 blur-[5px] ${
-          rollNonce > 0 ? 'animate-dice-shadow' : ''
+          rolling ? 'animate-dice-shadow' : ''
         }`}
       />
 
-      <button
-        key={`cube-${rollNonce}-${value}`}
-        type="button"
-        onClick={handlePress}
-        disabled={disabled}
-        aria-pressed={isSelected}
-        aria-label={ariaLabel ?? `Terning ${value}${isSelected ? ' (valgt)' : ''}`}
-        style={delayStyle}
-        className={`relative w-full h-full select-none transition-transform duration-150 ease-out rounded-2xl die-cube die-cube-resting [--die-z:30px] sm:[--die-z:40px] ${stateClasses} ${interactiveClasses} ${throwAnimClass}`}
-      >
-        {/* Front Face (Actual Rolled Value) */}
-        <span
-          className={`absolute inset-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-slate-200 border border-white/95 ${frontRing}`}
-          style={{
-            transform: 'translateZ(var(--die-z))',
-            backfaceVisibility: 'hidden',
-          }}
+      <div className={`die-lift relative w-full h-full ${liftClass} ${dimClass}`}>
+        <button
+          type="button"
+          onClick={handlePress}
+          onAnimationEnd={handleThrowEnd}
+          disabled={disabled || rolling}
+          aria-pressed={isSelected}
+          aria-label={ariaLabel ?? `Terning ${faceValue}${isSelected ? ' (valgt)' : ''}`}
+          style={delayStyle}
+          className={`relative w-full h-full select-none rounded-2xl die-cube [--die-z:30px] sm:[--die-z:40px] ${interactiveClasses} ${throwAnimClass}`}
         >
-          <DieFaceSvg value={value} pipRadius={pipRadius} />
-        </span>
+          {/* Front Face (Actual Rolled Value) */}
+          <span
+            className={`absolute inset-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-slate-200 border border-white/95 ${frontRing}`}
+            style={{
+              transform: 'translateZ(var(--die-z))',
+              backfaceVisibility: 'hidden',
+            }}
+          >
+            <DieFaceSvg value={faceValue} pipRadius={pipRadius} />
+          </span>
 
-        {/* Back Face */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-2xl bg-slate-300 border border-slate-400/70"
-          style={{
-            transform: 'rotateY(180deg) translateZ(var(--die-z))',
-            backfaceVisibility: 'hidden',
-          }}
-        >
-          <DieFaceSvg value={adjacent.back} pipRadius={pipRadius} />
-        </span>
-
-        {/* Right Face (slightly shaded side plane for 3D depth) */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-300 border border-slate-300/90"
-          style={{
-            transform: 'rotateY(90deg) translateZ(var(--die-z))',
-            backfaceVisibility: 'hidden',
-          }}
-        >
-          <DieFaceSvg value={adjacent.right} pipRadius={pipRadius} />
-        </span>
-
-        {/* Left Face */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-300/80"
-          style={{
-            transform: 'rotateY(-90deg) translateZ(var(--die-z))',
-            backfaceVisibility: 'hidden',
-          }}
-        >
-          <DieFaceSvg value={adjacent.left} pipRadius={pipRadius} />
-        </span>
-
-        {/* Top Face (brightest highlight) */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-2xl bg-gradient-to-br from-white to-slate-100 border border-slate-200"
-          style={{
-            transform: 'rotateX(90deg) translateZ(var(--die-z))',
-            backfaceVisibility: 'hidden',
-          }}
-        >
-          <DieFaceSvg value={adjacent.top} pipRadius={pipRadius} />
-        </span>
-
-        {/* Bottom Face (deepest shadow plane) */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-2xl bg-gradient-to-b from-slate-300 to-slate-400 border border-slate-400/80"
-          style={{
-            transform: 'rotateX(-90deg) translateZ(var(--die-z))',
-            backfaceVisibility: 'hidden',
-          }}
-        >
-          <DieFaceSvg value={adjacent.bottom} pipRadius={pipRadius} />
-        </span>
-
-        {isSelected && (
+          {/* Back Face */}
           <span
             aria-hidden="true"
-            style={{ transform: 'translateZ(calc(var(--die-z) + 2px))' }}
-            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-500 text-slate-950 font-mono text-[11px] font-bold flex items-center justify-center shadow"
+            className="absolute inset-0 rounded-2xl bg-slate-300 border border-slate-400/70"
+            style={{
+              transform: 'rotateY(180deg) translateZ(var(--die-z))',
+              backfaceVisibility: 'hidden',
+            }}
           >
-            ✓
+            <DieFaceSvg value={adjacent.back} pipRadius={pipRadius} />
           </span>
-        )}
-      </button>
+
+          {/* Right Face (slightly shaded side plane for 3D depth) */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-300 border border-slate-300/90"
+            style={{
+              transform: 'rotateY(90deg) translateZ(var(--die-z))',
+              backfaceVisibility: 'hidden',
+            }}
+          >
+            <DieFaceSvg value={adjacent.right} pipRadius={pipRadius} />
+          </span>
+
+          {/* Left Face */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-300/80"
+            style={{
+              transform: 'rotateY(-90deg) translateZ(var(--die-z))',
+              backfaceVisibility: 'hidden',
+            }}
+          >
+            <DieFaceSvg value={adjacent.left} pipRadius={pipRadius} />
+          </span>
+
+          {/* Top Face (brightest highlight) */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-white to-slate-100 border border-slate-200"
+            style={{
+              transform: 'rotateX(90deg) translateZ(var(--die-z))',
+              backfaceVisibility: 'hidden',
+            }}
+          >
+            <DieFaceSvg value={adjacent.top} pipRadius={pipRadius} />
+          </span>
+
+          {/* Bottom Face (deepest shadow plane) */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-2xl bg-gradient-to-b from-slate-300 to-slate-400 border border-slate-400/80"
+            style={{
+              transform: 'rotateX(-90deg) translateZ(var(--die-z))',
+              backfaceVisibility: 'hidden',
+            }}
+          >
+            <DieFaceSvg value={adjacent.bottom} pipRadius={pipRadius} />
+          </span>
+
+          {isSelected && (
+            <span
+              aria-hidden="true"
+              style={{ transform: 'translateZ(calc(var(--die-z) + 2px))' }}
+              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-500 text-slate-950 font-mono text-[11px] font-bold flex items-center justify-center shadow"
+            >
+              ✓
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 });
