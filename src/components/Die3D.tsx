@@ -260,11 +260,8 @@ export const Die3D = memo(function Die3D({
         >
           {/* Front Face (Actual Rolled Value) */}
           <span
-            className={`absolute inset-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-slate-200 border border-white/95 ${frontRing}`}
-            style={{
-              transform: 'translateZ(var(--die-z))',
-              backfaceVisibility: 'hidden',
-            }}
+            className={`die-face die-face-front absolute inset-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-slate-200 border border-white/95 ${frontRing}`}
+            style={{ transform: 'translateZ(var(--die-z))' }}
           >
             <DieFaceSvg value={faceValue} pipRadius={pipRadius} />
           </span>
@@ -272,11 +269,8 @@ export const Die3D = memo(function Die3D({
           {/* Back Face */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-2xl bg-slate-300 border border-slate-400/70"
-            style={{
-              transform: 'rotateY(180deg) translateZ(var(--die-z))',
-              backfaceVisibility: 'hidden',
-            }}
+            className="die-face die-face-side absolute inset-0 rounded-2xl bg-slate-300 border border-slate-400/70"
+            style={{ transform: 'rotateY(180deg) translateZ(var(--die-z))' }}
           >
             <DieFaceSvg value={adjacent.back} pipRadius={pipRadius} />
           </span>
@@ -284,11 +278,8 @@ export const Die3D = memo(function Die3D({
           {/* Right Face (slightly shaded side plane for 3D depth) */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-300 border border-slate-300/90"
-            style={{
-              transform: 'rotateY(90deg) translateZ(var(--die-z))',
-              backfaceVisibility: 'hidden',
-            }}
+            className="die-face die-face-side absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-300 border border-slate-300/90"
+            style={{ transform: 'rotateY(90deg) translateZ(var(--die-z))' }}
           >
             <DieFaceSvg value={adjacent.right} pipRadius={pipRadius} />
           </span>
@@ -296,11 +287,8 @@ export const Die3D = memo(function Die3D({
           {/* Left Face */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-300/80"
-            style={{
-              transform: 'rotateY(-90deg) translateZ(var(--die-z))',
-              backfaceVisibility: 'hidden',
-            }}
+            className="die-face die-face-side absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-300/80"
+            style={{ transform: 'rotateY(-90deg) translateZ(var(--die-z))' }}
           >
             <DieFaceSvg value={adjacent.left} pipRadius={pipRadius} />
           </span>
@@ -308,11 +296,8 @@ export const Die3D = memo(function Die3D({
           {/* Top Face (brightest highlight) */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-white to-slate-100 border border-slate-200"
-            style={{
-              transform: 'rotateX(90deg) translateZ(var(--die-z))',
-              backfaceVisibility: 'hidden',
-            }}
+            className="die-face die-face-side absolute inset-0 rounded-2xl bg-gradient-to-br from-white to-slate-100 border border-slate-200"
+            style={{ transform: 'rotateX(90deg) translateZ(var(--die-z))' }}
           >
             <DieFaceSvg value={adjacent.top} pipRadius={pipRadius} />
           </span>
@@ -320,11 +305,8 @@ export const Die3D = memo(function Die3D({
           {/* Bottom Face (deepest shadow plane) */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-2xl bg-gradient-to-b from-slate-300 to-slate-400 border border-slate-400/80"
-            style={{
-              transform: 'rotateX(-90deg) translateZ(var(--die-z))',
-              backfaceVisibility: 'hidden',
-            }}
+            className="die-face die-face-side absolute inset-0 rounded-2xl bg-gradient-to-b from-slate-300 to-slate-400 border border-slate-400/80"
+            style={{ transform: 'rotateX(-90deg) translateZ(var(--die-z))' }}
           >
             <DieFaceSvg value={adjacent.bottom} pipRadius={pipRadius} />
           </span>

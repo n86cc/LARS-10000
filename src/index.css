@@ -89,8 +89,9 @@ html.dark .board-felt {
 /* Real 3D tumbling cube throw animation */
 .die-scene {
   perspective: 720px;
-  perspective-origin: 50% 42%;
+  perspective-origin: 50% 50%;
   overflow: visible;
+  --die-throw-ms: 820ms;
 }
 
 .die-lift {
@@ -116,14 +117,37 @@ html.dark .board-felt {
   transform-style: preserve-3d;
 }
 
+.die-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
 .die-cube-resting {
-  transform: rotateX(5deg) rotateY(-4deg);
+  transform: none;
+}
+
+/* Hide side/bottom/top/back faces at rest so perspective cannot leak slivers. */
+.die-cube-resting .die-face-side {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes diceFaceReveal {
+  0%, 100% {
+    visibility: hidden;
+    opacity: 0;
+  }
+  8%, 92% {
+    visibility: visible;
+    opacity: 1;
+  }
 }
 
 /* Spin is linear across mid-keyframes; landing uses ease-out + bounce. */
 @keyframes dice3dThrow0 {
   0% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
     animation-timing-function: cubic-bezier(0.33, 0, 0.55, 0.45);
   }
@@ -152,14 +176,14 @@ html.dark .board-felt {
     animation-timing-function: cubic-bezier(0.33, 0.8, 0.35, 1);
   }
   100% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
   }
 }
 
 @keyframes dice3dThrow1 {
   0% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
     animation-timing-function: cubic-bezier(0.33, 0, 0.55, 0.45);
   }
@@ -188,14 +212,14 @@ html.dark .board-felt {
     animation-timing-function: cubic-bezier(0.33, 0.8, 0.35, 1);
   }
   100% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
   }
 }
 
 @keyframes dice3dThrow2 {
   0% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
     animation-timing-function: cubic-bezier(0.33, 0, 0.55, 0.45);
   }
@@ -224,14 +248,14 @@ html.dark .board-felt {
     animation-timing-function: cubic-bezier(0.33, 0.8, 0.35, 1);
   }
   100% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
   }
 }
 
 @keyframes dice3dThrow3 {
   0% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
     animation-timing-function: cubic-bezier(0.33, 0, 0.55, 0.45);
   }
@@ -260,7 +284,7 @@ html.dark .board-felt {
     animation-timing-function: cubic-bezier(0.33, 0.8, 0.35, 1);
   }
   100% {
-    transform: translate3d(0, 0, 0) rotateX(5deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
     opacity: 1;
   }
 }
@@ -305,11 +329,11 @@ html.dark .board-felt {
 @keyframes diceReducedFade {
   0% {
     opacity: 0.35;
-    transform: rotateX(5deg) rotateY(-4deg) scale(0.96);
+    transform: scale(0.96);
   }
   100% {
     opacity: 1;
-    transform: rotateX(5deg) rotateY(-4deg) scale(1);
+    transform: none;
   }
 }
 
@@ -321,23 +345,31 @@ html.dark .board-felt {
 }
 
 .animate-dice-3d-0 {
-  animation: dice3dThrow0 820ms both;
+  animation: dice3dThrow0 var(--die-throw-ms) both;
 }
 
 .animate-dice-3d-1 {
-  animation: dice3dThrow1 820ms both;
+  animation: dice3dThrow1 var(--die-throw-ms) both;
 }
 
 .animate-dice-3d-2 {
-  animation: dice3dThrow2 820ms both;
+  animation: dice3dThrow2 var(--die-throw-ms) both;
 }
 
 .animate-dice-3d-3 {
-  animation: dice3dThrow3 820ms both;
+  animation: dice3dThrow3 var(--die-throw-ms) both;
 }
 
 .animate-dice-shadow {
-  animation: dice3dShadow 820ms both;
+  animation: dice3dShadow var(--die-throw-ms) both;
+}
+
+.animate-dice-3d-0 .die-face-side,
+.animate-dice-3d-1 .die-face-side,
+.animate-dice-3d-2 .die-face-side,
+.animate-dice-3d-3 .die-face-side {
+  animation: diceFaceReveal var(--die-throw-ms) both;
+  animation-delay: inherit;
 }
 
 @keyframes taberStamp {
@@ -394,6 +426,15 @@ html.dark .board-felt {
   .animate-dice-3d-3 {
     animation: diceReducedFade 200ms ease-out both !important;
     will-change: auto;
+  }
+
+  .animate-dice-3d-0 .die-face-side,
+  .animate-dice-3d-1 .die-face-side,
+  .animate-dice-3d-2 .die-face-side,
+  .animate-dice-3d-3 .die-face-side {
+    animation: none !important;
+    visibility: hidden;
+    opacity: 0;
   }
 
   .animate-dice-shadow,
