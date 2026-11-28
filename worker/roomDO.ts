@@ -1,11 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
-import type {
-  AIDifficulty,
-  ChatMessage,
-  GameState,
-  OnlineLobbyPlayer,
-  OnlineRoomSnapshot,
-  SoundCue,
+import {
+  isValidAvatarId,
+  type AIDifficulty,
+  type AvatarId,
+  type ChatMessage,
+  type GameState,
+  type OnlineLobbyPlayer,
+  type OnlineRoomSnapshot,
+  type SoundCue,
 } from '../src/types/game';
 import {
   AVATAR_COLORS,
@@ -23,7 +25,7 @@ import { decideAIMove } from '../src/engine/ai';
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const TURN_TIMEOUT_MS = 45_000;
 const HOST_FAILOVER_GRACE_MS = 10_000;
-const FARKLE_PAUSE_MS = 3_000;
+const FARKLE_PAUSE_MS = 2_000;
 
 interface StoredRoomState {
   roomCode: string;
@@ -164,10 +166,10 @@ export class GameRoom extends DurableObject {
 
     if (activePlayer.type === 'ai') {
       if (turn.subPhase === 'AWAITING_ROLL' || turn.subPhase === 'HOT_DICE_CHOICE') {
-        room.pendingStepAt = now + 320;
+        room.pendingStepAt = now + 850;
       } else if (turn.subPhase === 'SELECTING_DICE') {
         const selectedCount = turn.dice.filter((d) => d.status === 'selected').length;
-        room.pendingStepAt = now + (selectedCount === 0 ? 350 : 380);
+        room.pendingStepAt = now + (selectedCount === 0 ? 1050 : 1150);
       } else {
         room.pendingStepAt = null;
       }
@@ -260,11 +262,15 @@ export class GameRoom extends DurableObject {
         roomCode?: string;
         clientId?: string;
         playerName?: string;
+        avatarId?: string;
       };
       const roomCode = String(body.roomCode || '').replace(/\D/g, '').slice(0, 6);
       const clientId = String(body.clientId || '').trim();
       const cleanName =
         String(body.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
+      const cleanAvatar: AvatarId = isValidAvatarId(body.avatarId)
+        ? body.avatarId
+        : 'lars_classic';
 
       if (!roomCode || !clientId) {
         return Response.json(
@@ -289,7 +295,7 @@ export class GameRoom extends DurableObject {
         aiDifficulty: 'taktisk',
         includeLars: false,
         lobbyPlayers: [
-          { clientId, name: cleanName, connected: false, isHost: true },
+          { clientId, name: cleanName, avatarId: cleanAvatar, connected: false, isHost: true },
         ],
         chatMessages: [
           {
@@ -359,6 +365,9 @@ export class GameRoom extends DurableObject {
 
       const cleanName =
         String(msg.playerName || 'Spiller').trim().slice(0, 18) || 'Spiller';
+      const cleanAvatar: AvatarId = isValidAvatarId(msg.avatarId)
+        ? msg.avatarId
+        : 'lars_classic';
       const now = Date.now();
       room.lastActivity = now;
       room.expiresAt = now + ROOM_TTL_MS;
@@ -375,6 +384,10 @@ export class GameRoom extends DurableObject {
             room.status === 'LOBBY'
               ? cleanName
               : room.lobbyPlayers[existingIdx].name,
+          avatarId:
+            room.status === 'LOBBY' && isValidAvatarId(msg.avatarId)
+              ? msg.avatarId
+              : room.lobbyPlayers[existingIdx].avatarId,
         };
       } else {
         if (room.status !== 'LOBBY') {
@@ -396,6 +409,7 @@ export class GameRoom extends DurableObject {
         room.lobbyPlayers.push({
           clientId,
           name: cleanName,
+          avatarId: cleanAvatar,
           connected: true,
           isHost: room.hostClientId === clientId,
         });
@@ -565,11 +579,13 @@ export class GameRoom extends DurableObject {
         name: string;
         type: 'human' | 'ai';
         isLars?: boolean;
+        avatarId?: AvatarId;
         clientId?: string;
         connected?: boolean;
       }> = room.lobbyPlayers.map((p) => ({
         name: p.name,
         type: 'human',
+        avatarId: p.avatarId,
         clientId: p.clientId,
         connected: p.connected,
       }));

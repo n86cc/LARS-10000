@@ -39,6 +39,47 @@ export function decideAIMove(params: {
 
   if (subsets.length === 0) return null;
 
+  // Count available faces to detect 3+ of a kind
+  const availCounts: Record<DieValue, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  for (const d of availableDice) {
+    availCounts[d.value] += 1;
+  }
+
+  const isSpecialCombo = (ev: ScoringEvaluation): boolean =>
+    ev.labels.some(
+      (l) =>
+        l.startsWith('Cameron') ||
+        l.startsWith('2 × 3 ens') ||
+        l === '3 par' ||
+        l.startsWith('Stor') ||
+        l.startsWith('Lille')
+    );
+
+  const usesSpecialOrMulti = (sub: (typeof subsets)[number]): boolean =>
+    Object.keys(sub.evalResult.newTripleCounts).length > 0 ||
+    Object.keys(sub.evalResult.extendedTripleCounts).length > 0 ||
+    isSpecialCombo(sub.evalResult);
+
+  const splitsAvailableTriple = (sub: (typeof subsets)[number]): boolean => {
+    const idSet = new Set(sub.ids);
+    const subCounts: Record<DieValue, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+    for (const d of availableDice) {
+      if (idSet.has(d.id)) subCounts[d.value] += 1;
+    }
+    for (const f of [1, 2, 3, 4, 5, 6] as DieValue[]) {
+      if (availCounts[f] >= 3 && subCounts[f] > 0 && subCounts[f] < availCounts[f]) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Never split 3+ of a kind, and only fall back to lone 1s/5s when no 3+ of a kind or special roll is available
+  const nonSplitting = subsets.filter((s) => !splitsAvailableTriple(s));
+  const poolAfterSplit = nonSplitting.length > 0 ? nonSplitting : subsets;
+  const multiOrSpecial = poolAfterSplit.filter(usesSpecialOrMulti);
+  const candidateSubsets = multiOrSpecial.length > 0 ? multiOrSpecial : poolAfterSplit;
+
   const minToBank = aiPlayer.isOnBoard ? 350 : 1000;
   const highestOpponentScore = Math.max(
     0,
@@ -56,6 +97,16 @@ export function decideAIMove(params: {
     1: 0.667,
   };
 
+  // Realistic expected single-roll gain given remaining dice count
+  const expectedRollValueByRemaining: Record<number, number> = {
+    1: 25,
+    2: 55,
+    3: 95,
+    4: 155,
+    5: 250,
+    6: 410,
+  };
+
   let bestOption: {
     ids: number[];
     evalResult: ScoringEvaluation;
@@ -63,7 +114,7 @@ export function decideAIMove(params: {
     utility: number;
   } | null = null;
 
-  for (const sub of subsets) {
+  for (const sub of candidateSubsets) {
     const newTurnScore = currentTurnScore + sub.evalResult.score;
     const remainingDice = availableDice.length - sub.ids.length;
     const effectiveRemaining = remainingDice === 0 ? 6 : remainingDice;
@@ -117,10 +168,8 @@ export function decideAIMove(params: {
       }
     } else {
       // Expected value of rolling remaining dice
-      const expectedGainPerDie = effectiveRemaining >= 4 ? 140 : effectiveRemaining === 3 ? 110 : 80;
-      const expectedRollValue = expectedGainPerDie * effectiveRemaining;
+      const expectedRollValue = expectedRollValueByRemaining[effectiveRemaining] ?? 100;
       const survivalProb = 1 - risk;
-      // Reward keeping more dice free when not yet at minimum
       utility = survivalProb * (newTurnScore + expectedRollValue);
       if (effectiveRemaining === 6) utility += 450; // Hot dice bonus
       if (difficulty === 'afslappet') {

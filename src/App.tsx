@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AIDifficulty,
+  AvatarId,
   ChatMessage,
   CompletedGameRecord,
   GamePhase,
@@ -26,10 +27,12 @@ import {
   loadActiveGame,
   loadGameHistory,
   loadMuted,
+  loadSavedAvatarId,
   loadSavedOnlineRoom,
   loadSavedPlayerName,
   loadTheme,
   saveActiveGame,
+  saveAvatarId,
   saveMuted,
   saveOnlineRoom,
   savePlayerName,
@@ -165,6 +168,7 @@ export default function App() {
   const [isSocketConnected, setIsSocketConnected] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
 
+  const [avatarId, setAvatarId] = useState<AvatarId>(() => loadSavedAvatarId());
   const [rulesOpen, setRulesOpen] = useState(false);
   const [highscoreModal, setHighscoreModal] = useState<{
     open: boolean;
@@ -175,6 +179,7 @@ export default function App() {
   const reconnectTimerRef = useRef<number | null>(null);
   const recordedGamesRef = useRef<Set<string>>(new Set());
   const pendingJoinNameRef = useRef<string>(initialJoinTarget?.playerName || '');
+  const pendingJoinAvatarRef = useRef<AvatarId>(loadSavedAvatarId());
   const phaseRef = useRef<GamePhase>(phase);
   phaseRef.current = phase;
 
@@ -237,6 +242,7 @@ export default function App() {
           loadSavedOnlineRoom()?.playerName ||
           loadSavedPlayerName().trim() ||
           'Spiller';
+        const joinAvatar = pendingJoinAvatarRef.current || loadSavedAvatarId();
 
         ws.send(
           JSON.stringify({
@@ -244,6 +250,7 @@ export default function App() {
             clientId: localClientId,
             roomCode: targetRoomCode,
             playerName: joinName,
+            avatarId: joinAvatar,
           })
         );
       };
@@ -388,17 +395,29 @@ export default function App() {
     });
   }, []);
 
+  const handleAvatarChange = useCallback((nextAvatar: AvatarId) => {
+    setAvatarId(nextAvatar);
+    saveAvatarId(nextAvatar);
+    pendingJoinAvatarRef.current = nextAvatar;
+  }, []);
+
   const handleCreateOnlineRoom = useCallback(
-    async (playerName: string) => {
+    async (playerName: string, chosenAvatarId: AvatarId) => {
       setOnlineError(null);
       setIsConnectingOnline(true);
       savePlayerName(playerName);
+      saveAvatarId(chosenAvatarId);
+      setAvatarId(chosenAvatarId);
 
       try {
         const res = await fetch('/api/rooms', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clientId: localClientId, playerName }),
+          body: JSON.stringify({
+            clientId: localClientId,
+            playerName,
+            avatarId: chosenAvatarId,
+          }),
         });
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
@@ -409,6 +428,7 @@ export default function App() {
           throw new Error(data.message || 'Kunne ikke oprette spillerum.');
         }
         pendingJoinNameRef.current = playerName;
+        pendingJoinAvatarRef.current = chosenAvatarId;
         setTargetRoomCode(data.roomCode);
       } catch (err) {
         setIsConnectingOnline(false);
@@ -423,7 +443,7 @@ export default function App() {
   );
 
   const handleJoinOnlineRoom = useCallback(
-    (roomCode: string, playerName: string) => {
+    (roomCode: string, playerName: string, chosenAvatarId: AvatarId) => {
       const cleanCode = roomCode.replace(/\D/g, '').slice(0, 6);
       if (cleanCode.length < 4) {
         setOnlineError('Indtast en gyldig rumkode på mindst 4 cifre.');
@@ -432,14 +452,22 @@ export default function App() {
       setOnlineError(null);
       setIsConnectingOnline(true);
       savePlayerName(playerName);
+      saveAvatarId(chosenAvatarId);
+      setAvatarId(chosenAvatarId);
       pendingJoinNameRef.current = playerName;
+      pendingJoinAvatarRef.current = chosenAvatarId;
 
       if (
         targetRoomCode === cleanCode &&
         wsRef.current &&
         wsRef.current.readyState === WebSocket.OPEN
       ) {
-        sendSocket({ type: 'room:join', roomCode: cleanCode, playerName });
+        sendSocket({
+          type: 'room:join',
+          roomCode: cleanCode,
+          playerName,
+          avatarId: chosenAvatarId,
+        });
       } else {
         setTargetRoomCode(cleanCode);
       }
@@ -523,6 +551,7 @@ export default function App() {
           name: p.name,
           type: p.type,
           isLars: p.isLars,
+          avatarId: p.avatarId,
         })),
       };
       handleStartNewGame(rebuilt);
@@ -553,7 +582,7 @@ export default function App() {
         }
         return res.game;
       });
-    }, 3000);
+    }, 2000);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -651,7 +680,7 @@ export default function App() {
     if (turn.subPhase === 'AWAITING_ROLL' || turn.subPhase === 'HOT_DICE_CHOICE') {
       aiTimerRef.current = window.setTimeout(() => {
         handleRoll();
-      }, 320);
+      }, 850);
     } else if (turn.subPhase === 'SELECTING_DICE') {
       const selected = turn.dice.filter((d) => d.status === 'selected');
       const available = turn.dice.filter(
@@ -688,7 +717,7 @@ export default function App() {
               },
             };
           });
-        }, 350);
+        }, 1050);
       } else {
         aiTimerRef.current = window.setTimeout(() => {
           if (decision.shouldBankAfterLock) {
@@ -696,7 +725,7 @@ export default function App() {
           } else {
             handleRoll();
           }
-        }, 380);
+        }, 1150);
       }
     }
 
@@ -779,6 +808,7 @@ export default function App() {
           isMuted={isMuted}
           historyCount={history.length}
           initialPlayerName={loadSavedPlayerName()}
+          initialAvatarId={avatarId}
           initialRoomCode={activeUrlRoomCode}
           onlineError={onlineError}
           isConnectingOnline={isConnectingOnline}
@@ -789,6 +819,7 @@ export default function App() {
           onStartNewGame={handleStartNewGame}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
+          onAvatarChange={handleAvatarChange}
           onOpenRules={() => setRulesOpen(true)}
           onOpenHighscores={() => setHighscoreModal({ open: true, tab: 'highscores' })}
           onOpenHistory={() => setHighscoreModal({ open: true, tab: 'history' })}

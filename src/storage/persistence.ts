@@ -1,8 +1,10 @@
-import type {
-  CompletedGameRecord,
-  GameState,
-  HighscorePlayerStat,
-  ThemeMode,
+import {
+  isValidAvatarId,
+  type AvatarId,
+  type CompletedGameRecord,
+  type GameState,
+  type HighscorePlayerStat,
+  type ThemeMode,
 } from '../types/game';
 
 const KEYS = {
@@ -12,6 +14,7 @@ const KEYS = {
   HISTORY: 'lars10000_history_v1',
   CLIENT_ID: 'lars10000_client_id_v1',
   PLAYER_NAME: 'lars10000_player_name_v1',
+  PLAYER_AVATAR: 'lars10000_player_avatar_v1',
   ONLINE_ROOM: 'lars10000_online_room_v1',
 };
 
@@ -38,6 +41,23 @@ export function loadSavedPlayerName(): string {
 export function savePlayerName(name: string): void {
   try {
     localStorage.setItem(KEYS.PLAYER_NAME, name);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadSavedAvatarId(): AvatarId {
+  try {
+    const raw = localStorage.getItem(KEYS.PLAYER_AVATAR);
+    return isValidAvatarId(raw) ? raw : 'lars_classic';
+  } catch {
+    return 'lars_classic';
+  }
+}
+
+export function saveAvatarId(avatarId: AvatarId): void {
+  try {
+    localStorage.setItem(KEYS.PLAYER_AVATAR, avatarId);
   } catch {
     // ignore
   }

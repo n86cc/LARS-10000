@@ -4,12 +4,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import type {
-  AIDifficulty,
-  ChatMessage,
-  OnlineLobbyPlayer,
-  OnlineRoomSnapshot,
-  SoundCue,
+import {
+  isValidAvatarId,
+  type AIDifficulty,
+  type AvatarId,
+  type ChatMessage,
+  type OnlineLobbyPlayer,
+  type OnlineRoomSnapshot,
+  type SoundCue,
 } from './src/types/game.ts';
 import {
   AVATAR_COLORS,
@@ -284,7 +286,7 @@ function scheduleRoomAutomation(room: ServerRoom) {
       }
       broadcastRoom(room, res.sound);
       scheduleRoomAutomation(room);
-    }, 3000);
+    }, 2000);
     return;
   }
 
@@ -297,7 +299,7 @@ function scheduleRoomAutomation(room: ServerRoom) {
         room.game = res.game;
         broadcastRoom(room, res.sound);
         scheduleRoomAutomation(room);
-      }, 320);
+      }, 850);
     } else if (turn.subPhase === 'SELECTING_DICE') {
       const selected = turn.dice.filter((d) => d.status === 'selected');
       const available = turn.dice.filter(
@@ -333,7 +335,7 @@ function scheduleRoomAutomation(room: ServerRoom) {
           };
           broadcastRoom(room, 'select');
           scheduleRoomAutomation(room);
-        }, 350);
+        }, 1050);
       } else {
         room.timerId = setTimeout(() => {
           if (!room.game || room.status !== 'PLAYING') return;
@@ -352,7 +354,7 @@ function scheduleRoomAutomation(room: ServerRoom) {
             broadcastRoom(room, res.sound);
           }
           scheduleRoomAutomation(room);
-        }, 380);
+        }, 1150);
       }
     }
     return;
@@ -503,6 +505,9 @@ async function startServer() {
     const clientId = String(req.body?.clientId || '').trim();
     const cleanName =
       String(req.body?.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
+    const cleanAvatar: AvatarId = isValidAvatarId(req.body?.avatarId)
+      ? req.body.avatarId
+      : 'lars_classic';
     if (!clientId) {
       res.status(400).json({ ok: false, message: 'Manglende clientId.' });
       return;
@@ -517,7 +522,7 @@ async function startServer() {
       aiDifficulty: 'taktisk',
       includeLars: false,
       lobbyPlayers: [
-        { clientId, name: cleanName, connected: false, isHost: true },
+        { clientId, name: cleanName, avatarId: cleanAvatar, connected: false, isHost: true },
       ],
       chatMessages: [
         {
@@ -596,6 +601,9 @@ async function startServer() {
           detachClientFromCurrentRoom(ws, true);
           const cleanName =
             String(msg.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
+          const cleanAvatar: AvatarId = isValidAvatarId(msg.avatarId)
+            ? msg.avatarId
+            : 'lars_classic';
           const roomCode = generateRoomCode();
           const room: ServerRoom = {
             roomCode,
@@ -604,7 +612,7 @@ async function startServer() {
             aiDifficulty: 'taktisk',
             includeLars: false,
             lobbyPlayers: [
-              { clientId, name: cleanName, connected: true, isHost: true },
+              { clientId, name: cleanName, avatarId: cleanAvatar, connected: true, isHost: true },
             ],
             chatMessages: [
               {
@@ -649,6 +657,9 @@ async function startServer() {
           const cleanName =
             String(msg.playerName || '').trim().slice(0, 18) ||
             `Spiller ${room.lobbyPlayers.length + 1}`;
+          const cleanAvatar: AvatarId = isValidAvatarId(msg.avatarId)
+            ? msg.avatarId
+            : 'lars_classic';
 
           const existingLobbyPlayer = room.lobbyPlayers.find(
             (p) => p.clientId === clientId
@@ -676,6 +687,9 @@ async function startServer() {
             if (msg.playerName && room.status === 'LOBBY') {
               existingLobbyPlayer.name = cleanName;
             }
+            if (isValidAvatarId(msg.avatarId) && room.status === 'LOBBY') {
+              existingLobbyPlayer.avatarId = msg.avatarId;
+            }
             if (room.hostClientId === clientId) {
               clearHostFailoverTimer(room);
             }
@@ -683,6 +697,7 @@ async function startServer() {
             room.lobbyPlayers.push({
               clientId,
               name: cleanName,
+              avatarId: cleanAvatar,
               connected: true,
               isHost: room.hostClientId === clientId,
             });
@@ -782,11 +797,13 @@ async function startServer() {
             name: string;
             type: 'human' | 'ai';
             isLars?: boolean;
+            avatarId?: AvatarId;
             clientId?: string;
             connected?: boolean;
           }> = room.lobbyPlayers.map((p) => ({
             name: p.name,
             type: 'human',
+            avatarId: p.avatarId,
             clientId: p.clientId,
             connected: p.connected,
           }));

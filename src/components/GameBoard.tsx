@@ -97,13 +97,13 @@ export function GameBoard({
   onBank,
 }: GameBoardProps) {
   const [chatOpen, setChatOpen] = useState(false);
-  const [seenChatCount, setSeenChatCount] = useState(chatMessages.length);
+  const [seenChatCount, setSeenChatCount] = useState(() => chatMessages.length);
 
   useEffect(() => {
-    if (chatOpen) {
+    if (chatOpen || chatMessages.length < seenChatCount) {
       setSeenChatCount(chatMessages.length);
     }
-  }, [chatOpen, chatMessages.length]);
+  }, [chatOpen, chatMessages.length, seenChatCount]);
 
   const unreadChatCount = chatOpen
     ? 0
@@ -244,14 +244,36 @@ export function GameBoard({
             <button
               type="button"
               onClick={() => setChatOpen(true)}
-              aria-label="Åbn spillerchat"
-              title="Spillerchat"
-              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#143763] text-slate-700 dark:text-sky-100 border border-slate-200/80 dark:border-sky-700/50 shadow-xs transition-colors cursor-pointer"
+              aria-label={
+                unreadChatCount > 0
+                  ? 'Åbn spillerchat (nye beskeder)'
+                  : 'Åbn spillerchat'
+              }
+              title={
+                unreadChatCount > 0
+                  ? 'Spillerchat · Nye beskeder'
+                  : 'Spillerchat'
+              }
+              className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center bg-white/85 dark:bg-[#0d2749]/90 hover:bg-white dark:hover:bg-[#143763] text-slate-700 dark:text-sky-100 border shadow-xs transition-colors cursor-pointer ${
+                unreadChatCount > 0
+                  ? 'border-rose-400/80 dark:border-rose-500/70'
+                  : 'border-slate-200/80 dark:border-sky-700/50'
+              }`}
             >
-              <MessageCircle className="w-4 h-4 text-emerald-500" />
+              <MessageCircle
+                className={`w-4 h-4 ${
+                  unreadChatCount > 0
+                    ? 'text-rose-500 animate-pulse'
+                    : 'text-emerald-500'
+                }`}
+              />
               {unreadChatCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white font-mono text-[10px] font-bold flex items-center justify-center shadow">
-                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5"
+                >
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-80" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 ring-2 ring-white dark:ring-[#0d2749]" />
                 </span>
               )}
             </button>
@@ -322,6 +344,7 @@ export function GameBoard({
                   <PlayerAvatar
                     name={p.name}
                     isLars={p.isLars}
+                    avatarId={p.avatarId}
                     avatarColor={p.avatarColor}
                     sizeClass="w-7 h-7"
                     className={isCurrent ? 'ring-1 ring-amber-400' : ''}
@@ -360,10 +383,10 @@ export function GameBoard({
 
       {/* Main 3-Zone Responsive Game Table */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto safe-px safe-pb sm:px-6 py-1.5 sm:py-3 grid grid-cols-1 lg:grid-cols-[260px_1fr_290px] gap-3 sm:gap-5 items-stretch">
-        {/* LEFT PANEL: Round/Score history, Radial Gauge, Locked Staircase */}
+        {/* LEFT PANEL: Round/Score history & Radial Gauge */}
         <section
-          aria-label="Turstatus og låste terninger"
-          className="order-2 lg:order-1 flex flex-col justify-between gap-4 p-4 rounded-2xl bg-white/85 dark:bg-[#071f3d]/90 border border-slate-200/90 dark:border-sky-800/50 shadow-lg"
+          aria-label="Turstatus og rundescore"
+          className="order-2 lg:order-1 flex flex-col justify-start gap-5 p-4 rounded-2xl bg-white/85 dark:bg-[#071f3d]/90 border border-slate-200/90 dark:border-sky-800/50 shadow-lg"
         >
           {/* Active Player Round Log */}
           <div className="space-y-3">
@@ -413,7 +436,7 @@ export function GameBoard({
           </div>
 
           {/* Radial Gauge + Tur-værdi */}
-          <div className="flex flex-col items-center py-2 border-y border-slate-200/80 dark:border-sky-800/40">
+          <div className="flex flex-col items-center pt-4 border-t border-slate-200/80 dark:border-sky-800/40">
             <CircularGauge
               currentValue={projectedTurnScore}
               targetValue={minRequired}
@@ -429,43 +452,6 @@ export function GameBoard({
                 {projectedTurnScore.toLocaleString('da-DK')}
               </span>
             </div>
-          </div>
-
-          {/* Staircase / Locked Dice in Current Cycle */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-sky-200/70">
-              <span className="font-medium">Låst i denne runde</span>
-              <span className="font-mono tabular-nums">{lockedCountInCycle}/6</span>
-            </div>
-
-            {turn.cycleLockedBatches.length === 0 ? (
-              <div className="grid grid-cols-6 gap-1.5 py-1" aria-hidden="true">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-9 rounded-lg bg-slate-200/70 dark:bg-sky-900/40 border border-slate-300/50 dark:border-sky-800/40"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {turn.cycleLockedBatches.map((batch) => (
-                  <div
-                    key={batch.id}
-                    className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-slate-100/80 dark:bg-[#0d2a4f] border border-slate-200/70 dark:border-sky-800/40"
-                  >
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {batch.diceValues.map((v, i) => (
-                        <Die3D key={`${batch.id}-${i}`} value={v} size="sm" isLocked />
-                      ))}
-                    </div>
-                    <span className="font-mono tabular-nums text-xs font-bold text-amber-600 dark:text-amber-400 shrink-0 pr-1">
-                      +{batch.points.toLocaleString('da-DK')}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </section>
 
@@ -532,6 +518,54 @@ export function GameBoard({
                 }`}
                 style={{ width: `${progressPct}%` }}
               />
+            </div>
+
+            {/* Compact horizontal strip of locked dice directly above the active dice */}
+            <div
+              aria-label="Låste terninger i denne tur"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/75 dark:bg-[#071f3d]/80 border border-slate-200/80 dark:border-sky-800/45 min-h-[44px]"
+            >
+              <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-sky-200/80 shrink-0 whitespace-nowrap">
+                <span>Låst</span>
+                <span aria-hidden="true" className="text-slate-400 dark:text-sky-400/50">·</span>
+                <span className="font-mono tabular-nums text-slate-800 dark:text-white">
+                  {lockedCountInCycle}/6
+                </span>
+              </div>
+
+              {turn.cycleLockedBatches.length === 0 ? (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1" aria-hidden="true">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <span
+                        key={i}
+                        className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-slate-200/75 dark:bg-sky-900/45 border border-slate-300/60 dark:border-sky-800/50"
+                      />
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-slate-400 dark:text-sky-200/55 truncate hidden sm:inline">
+                    Ingen taget fra endnu
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  {turn.cycleLockedBatches.map((batch) => (
+                    <div
+                      key={batch.id}
+                      className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg bg-slate-100/90 dark:bg-[#0d2a4f] border border-slate-200/80 dark:border-sky-700/50"
+                    >
+                      <div className="flex items-center gap-0.5">
+                        {batch.diceValues.map((v, i) => (
+                          <Die3D key={`${batch.id}-${i}`} value={v} size="xs" isLocked />
+                        ))}
+                      </div>
+                      <span className="font-mono tabular-nums text-[11px] font-bold text-amber-600 dark:text-amber-400 pr-0.5 whitespace-nowrap">
+                        +{batch.points.toLocaleString('da-DK')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -673,16 +707,13 @@ export function GameBoard({
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-sky-200/65 px-1">
+            <div className="flex items-center justify-center text-[11px] text-slate-500 dark:text-sky-200/65 px-1">
               <span>
                 {isHumanTurn
                   ? 'Mellemrum: Kast · Enter: Gem point'
                   : activePlayer.type === 'ai'
                     ? `${activePlayer.name} tænker...`
                     : `Venter på ${activePlayer.name}...`}
-              </span>
-              <span className="font-mono tabular-nums lg:hidden">
-                Låst: {lockedCountInCycle}/6
               </span>
             </div>
           </div>
@@ -710,6 +741,7 @@ export function GameBoard({
                     <PlayerAvatar
                       name={p.name}
                       isLars={p.isLars}
+                      avatarId={p.avatarId}
                       avatarColor={p.avatarColor}
                       sizeClass="w-11 h-11"
                       className={isCurrent ? 'ring-2 ring-amber-400' : ''}

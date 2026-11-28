@@ -15,14 +15,19 @@ import {
   VolumeX,
   Bot,
 } from 'lucide-react';
-import type { AIDifficulty, GameMode, GameState, ThemeMode } from '../types/game';
-import { LarsAvatar } from './LarsAvatar';
+import type { AIDifficulty, AvatarId, GameMode, GameState, ThemeMode } from '../types/game';
+import { AVATAR_OPTIONS, LarsAvatar, LarsInspiredAvatarIcon } from './LarsAvatar';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export interface StartGameConfig {
   mode: GameMode;
   aiDifficulty: AIDifficulty;
-  players: Array<{ name: string; type: 'human' | 'ai'; isLars?: boolean }>;
+  players: Array<{
+    name: string;
+    type: 'human' | 'ai';
+    isLars?: boolean;
+    avatarId?: AvatarId;
+  }>;
 }
 
 interface TitleScreenProps {
@@ -31,6 +36,7 @@ interface TitleScreenProps {
   isMuted: boolean;
   historyCount: number;
   initialPlayerName: string;
+  initialAvatarId: AvatarId;
   initialRoomCode?: string;
   onlineError?: string | null;
   isConnectingOnline?: boolean;
@@ -39,8 +45,9 @@ interface TitleScreenProps {
   onResumeGame: () => void;
   onDiscardSavedGame: () => void;
   onStartNewGame: (config: StartGameConfig) => void;
-  onCreateOnlineRoom: (playerName: string) => void;
-  onJoinOnlineRoom: (roomCode: string, playerName: string) => void;
+  onCreateOnlineRoom: (playerName: string, avatarId: AvatarId) => void;
+  onJoinOnlineRoom: (roomCode: string, playerName: string, avatarId: AvatarId) => void;
+  onAvatarChange?: (avatarId: AvatarId) => void;
   onModeChange?: (mode: GameMode) => void;
   onOpenRules: () => void;
   onOpenHighscores: () => void;
@@ -55,6 +62,7 @@ export function TitleScreen({
   isMuted,
   historyCount,
   initialPlayerName,
+  initialAvatarId,
   initialRoomCode = '',
   onlineError,
   isConnectingOnline = false,
@@ -65,6 +73,7 @@ export function TitleScreen({
   onStartNewGame,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
+  onAvatarChange,
   onModeChange,
   onOpenRules,
   onOpenHighscores,
@@ -75,13 +84,16 @@ export function TitleScreen({
   );
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>('taktisk');
   const [soloPlayerName, setSoloPlayerName] = useState(initialPlayerName || 'Dig');
+  const [selectedAvatar, setSelectedAvatar] = useState<AvatarId>(initialAvatarId);
   const [onlineName, setOnlineName] = useState(initialPlayerName || '');
   const [joinCode, setJoinCode] = useState(initialRoomCode);
   const [larsGoesFirst, setLarsGoesFirst] = useState(false);
 
-  const [mpPlayers, setMpPlayers] = useState<Array<{ name: string; type: 'human' | 'ai'; isLars?: boolean }>>([
-    { name: 'Spiller 1', type: 'human' },
-    { name: 'Spiller 2', type: 'human' },
+  const [mpPlayers, setMpPlayers] = useState<
+    Array<{ name: string; type: 'human' | 'ai'; isLars?: boolean; avatarId?: AvatarId }>
+  >([
+    { name: 'Spiller 1', type: 'human', avatarId: initialAvatarId },
+    { name: 'Spiller 2', type: 'human', avatarId: 'lars_shades' },
   ]);
 
   useEffect(() => {
@@ -91,6 +103,11 @@ export function TitleScreen({
     }
   }, [initialRoomCode]);
 
+  const handleSelectAvatar = (avatarId: AvatarId) => {
+    setSelectedAvatar(avatarId);
+    onAvatarChange?.(avatarId);
+  };
+
   const selectMode = (nextMode: GameMode) => {
     setMode(nextMode);
     onModeChange?.(nextMode);
@@ -99,7 +116,15 @@ export function TitleScreen({
   const handleAddPlayer = () => {
     if (mpPlayers.length >= 4) return;
     const nextIdx = mpPlayers.length;
-    setMpPlayers([...mpPlayers, { name: DEFAULT_HUMAN_NAMES[nextIdx] ?? `Spiller ${nextIdx + 1}`, type: 'human' }]);
+    const defaultAvatar = AVATAR_OPTIONS[nextIdx % AVATAR_OPTIONS.length].id;
+    setMpPlayers([
+      ...mpPlayers,
+      {
+        name: DEFAULT_HUMAN_NAMES[nextIdx] ?? `Spiller ${nextIdx + 1}`,
+        type: 'human',
+        avatarId: defaultAvatar,
+      },
+    ]);
   };
 
   const handleToggleLarsInMp = () => {
@@ -123,6 +148,17 @@ export function TitleScreen({
     );
   };
 
+  const handleCycleMpAvatar = (index: number) => {
+    setMpPlayers(
+      mpPlayers.map((p, i) => {
+        if (i !== index || p.isLars) return p;
+        const currIdx = AVATAR_OPTIONS.findIndex((opt) => opt.id === p.avatarId);
+        const nextOpt = AVATAR_OPTIONS[(currIdx + 1) % AVATAR_OPTIONS.length];
+        return { ...p, avatarId: nextOpt.id };
+      })
+    );
+  };
+
   const handleStart = (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'vs_lars') {
@@ -130,10 +166,10 @@ export function TitleScreen({
       const players = larsGoesFirst
         ? [
             { name: 'Lars', type: 'ai' as const, isLars: true },
-            { name: cleanName, type: 'human' as const },
+            { name: cleanName, type: 'human' as const, avatarId: selectedAvatar },
           ]
         : [
-            { name: cleanName, type: 'human' as const },
+            { name: cleanName, type: 'human' as const, avatarId: selectedAvatar },
             { name: 'Lars', type: 'ai' as const, isLars: true },
           ];
       onStartNewGame({ mode: 'vs_lars', aiDifficulty, players });
@@ -205,7 +241,7 @@ export function TitleScreen({
       {/* Main Centerpiece: Lars Host + Game Setup */}
       <main className="w-full max-w-5xl mx-auto my-auto py-5 sm:py-6 grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] gap-6 sm:gap-8 items-center">
         {/* Left: Bespoke SVG Title Lockup & Lars Host Portrait */}
-        <div className="flex flex-col items-center lg:items-start text-center lg:text-left space-y-5 sm:space-y-6">
+        <div className="flex flex-col items-center text-center space-y-5 sm:space-y-6">
           <div className="relative">
             <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-3xl overflow-hidden border-2 border-amber-400/70 shadow-[0_20px_50px_rgba(2,12,27,0.45)] bg-[#0d2749]">
               <img
@@ -233,40 +269,41 @@ export function TitleScreen({
             </div>
           </div>
 
-          <div className="space-y-3 max-w-md">
+          <div className="space-y-2 max-w-md w-full flex flex-col items-center">
             {/* Custom SVG Title Lockup */}
             <svg
               viewBox="0 0 360 64"
-              className="w-72 sm:w-80 h-auto mx-auto lg:mx-0"
+              className="w-72 sm:w-80 h-auto mx-auto"
               role="img"
               aria-label="LARS:10000"
             >
               <text
-                x="0"
+                x="180"
                 y="49"
-                fill="currentColor"
-                className="text-slate-900 dark:text-white font-display"
-                style={{ fontWeight: 800, fontSize: '48px', letterSpacing: '-0.03em' }}
+                textAnchor="middle"
+                style={{ fontSize: '48px' }}
               >
-                LARS
-              </text>
-              <text
-                x="128"
-                y="49"
-                fill="#f59e0b"
-                className="font-display"
-                style={{ fontWeight: 800, fontSize: '48px' }}
-              >
-                :
-              </text>
-              <text
-                x="148"
-                y="49"
-                fill="currentColor"
-                className="text-sky-600 dark:text-sky-400 font-mono"
-                style={{ fontWeight: 700, fontSize: '46px', letterSpacing: '-0.04em' }}
-              >
-                10000
+                <tspan
+                  fill="currentColor"
+                  className="text-slate-900 dark:text-white font-display"
+                  style={{ fontWeight: 800, fontSize: '48px', letterSpacing: '-0.03em' }}
+                >
+                  LARS
+                </tspan>
+                <tspan
+                  fill="#f59e0b"
+                  className="font-display"
+                  style={{ fontWeight: 800, fontSize: '48px' }}
+                >
+                  :
+                </tspan>
+                <tspan
+                  fill="currentColor"
+                  className="text-sky-600 dark:text-sky-400 font-mono"
+                  style={{ fontWeight: 700, fontSize: '46px', letterSpacing: '-0.04em' }}
+                >
+                  10000
+                </tspan>
               </text>
             </svg>
 
@@ -350,7 +387,7 @@ export function TitleScreen({
                 }`}
               >
                 <Smartphone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Telefoner</span>
+                <span>Online</span>
               </button>
             </div>
 
@@ -372,6 +409,35 @@ export function TitleScreen({
                     placeholder="Indtast dit navn"
                     className="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium bg-slate-50 dark:bg-[#081b34] border border-slate-200 dark:border-sky-800/70 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+                </div>
+
+                <div>
+                  <span className="block text-xs font-semibold text-slate-600 dark:text-sky-100/80 mb-1.5">
+                    Vælg din Lars-avatar
+                  </span>
+                  <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Vælg din avatar">
+                    {AVATAR_OPTIONS.map((opt) => {
+                      const active = selectedAvatar === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => handleSelectAvatar(opt.id)}
+                          title={opt.description}
+                          className={`flex flex-col items-center gap-1 py-2 px-1.5 rounded-xl border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-amber-500/15 border-amber-400 ring-2 ring-amber-400/50 text-slate-900 dark:text-white shadow-xs'
+                              : 'bg-slate-50 dark:bg-[#081b34] border-slate-200 dark:border-sky-800/60 text-slate-600 dark:text-sky-200/75 hover:border-slate-300 dark:hover:border-sky-700'
+                          }`}
+                        >
+                          <LarsInspiredAvatarIcon avatarId={opt.id} sizeClass="w-10 h-10" />
+                          <span className="text-[11px] font-semibold leading-none">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div>
@@ -469,14 +535,28 @@ export function TitleScreen({
                             <span>Lars (AI · {aiDifficulty})</span>
                           </div>
                         ) : (
-                          <input
-                            type="text"
-                            maxLength={18}
-                            value={p.name}
-                            onChange={(e) => handleNameChange(idx, e.target.value)}
-                            placeholder={`Spiller ${idx + 1}`}
-                            className="flex-1 px-3 py-2 rounded-xl text-sm font-medium bg-slate-50 dark:bg-[#081b34] border border-slate-200 dark:border-sky-800/70 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          />
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleCycleMpAvatar(idx)}
+                              title="Klik for at skifte Lars-avatar"
+                              aria-label={`Skift avatar for ${p.name || `Spiller ${idx + 1}`}`}
+                              className="shrink-0 rounded-full ring-2 ring-transparent hover:ring-amber-400 transition-all cursor-pointer"
+                            >
+                              <LarsInspiredAvatarIcon
+                                avatarId={p.avatarId ?? 'lars_classic'}
+                                sizeClass="w-8 h-8"
+                              />
+                            </button>
+                            <input
+                              type="text"
+                              maxLength={18}
+                              value={p.name}
+                              onChange={(e) => handleNameChange(idx, e.target.value)}
+                              placeholder={`Spiller ${idx + 1}`}
+                              className="flex-1 px-3 py-2 rounded-xl text-sm font-medium bg-slate-50 dark:bg-[#081b34] border border-slate-200 dark:border-sky-800/70 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                            />
+                          </>
                         )}
                         {mpPlayers.length > 2 && (
                           <button
@@ -521,6 +601,35 @@ export function TitleScreen({
                   />
                 </div>
 
+                <div>
+                  <span className="block text-xs font-semibold text-slate-600 dark:text-sky-100/80 mb-1.5">
+                    Vælg din Lars-avatar
+                  </span>
+                  <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Vælg din online avatar">
+                    {AVATAR_OPTIONS.map((opt) => {
+                      const active = selectedAvatar === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => handleSelectAvatar(opt.id)}
+                          title={opt.description}
+                          className={`flex flex-col items-center gap-1 py-2 px-1.5 rounded-xl border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-amber-500/15 border-amber-400 ring-2 ring-amber-400/50 text-slate-900 dark:text-white shadow-xs'
+                              : 'bg-slate-50 dark:bg-[#081b34] border-slate-200 dark:border-sky-800/60 text-slate-600 dark:text-sky-200/75 hover:border-slate-300 dark:hover:border-sky-700'
+                          }`}
+                        >
+                          <LarsInspiredAvatarIcon avatarId={opt.id} sizeClass="w-10 h-10" />
+                          <span className="text-[11px] font-semibold leading-none">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {onlineError && (
                   <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-medium">
                     {onlineError}
@@ -531,7 +640,7 @@ export function TitleScreen({
                   type="button"
                   disabled={isConnectingOnline}
                   onClick={() =>
-                    onCreateOnlineRoom(onlineName.trim() || 'Spiller 1')
+                    onCreateOnlineRoom(onlineName.trim() || 'Spiller 1', selectedAvatar)
                   }
                   className="w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl font-display font-bold text-base bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-40"
                 >
@@ -564,7 +673,8 @@ export function TitleScreen({
                     onClick={() =>
                       onJoinOnlineRoom(
                         joinCode.trim(),
-                        onlineName.trim() || 'Spiller 2'
+                        onlineName.trim() || 'Spiller 2',
+                        selectedAvatar
                       )
                     }
                     className="px-5 py-2.5 rounded-xl font-display font-bold text-sm bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"

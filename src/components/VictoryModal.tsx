@@ -59,6 +59,7 @@ export function VictoryModal({
                 <PlayerAvatar
                   name={player.name}
                   isLars={player.isLars}
+                  avatarId={player.avatarId}
                   avatarColor={player.avatarColor}
                   sizeClass="w-10 h-10"
                 />

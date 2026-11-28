@@ -23,10 +23,12 @@ export default {
       const body = (await request.json().catch(() => ({}))) as {
         clientId?: string;
         playerName?: string;
+        avatarId?: string;
       };
       const clientId = String(body.clientId || '').trim();
       const playerName =
         String(body.playerName || 'Spiller 1').trim().slice(0, 18) || 'Spiller 1';
+      const avatarId = typeof body.avatarId === 'string' ? body.avatarId : undefined;
 
       if (!clientId) {
         return Response.json(
@@ -41,7 +43,7 @@ export default {
         const res = await stub.fetch('https://do.internal/init', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ roomCode, clientId, playerName }),
+          body: JSON.stringify({ roomCode, clientId, playerName, avatarId }),
         });
 
         if (res.status === 200) {

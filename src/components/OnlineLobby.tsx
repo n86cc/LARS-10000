@@ -164,6 +164,7 @@ export function OnlineLobby({
                       </span>
                       <PlayerAvatar
                         name={p.name}
+                        avatarId={p.avatarId}
                         avatarColor={AVATAR_COLORS[idx % AVATAR_COLORS.length]}
                         sizeClass="w-9 h-9"
                       />

@@ -23,6 +23,24 @@ export type AIDifficulty = 'afslappet' | 'taktisk' | 'mester';
 
 export type PlayerType = 'human' | 'ai';
 
+export type AvatarId = 'lars_classic' | 'lars_shades' | 'lars_crown' | 'lars_lucky';
+
+export const AVATAR_IDS: readonly AvatarId[] = [
+  'lars_classic',
+  'lars_shades',
+  'lars_crown',
+  'lars_lucky',
+] as const;
+
+export function isValidAvatarId(val: unknown): val is AvatarId {
+  return (
+    val === 'lars_classic' ||
+    val === 'lars_shades' ||
+    val === 'lars_crown' ||
+    val === 'lars_lucky'
+  );
+}
+
 export interface Player {
   id: string;
   clientId?: string;
@@ -30,6 +48,7 @@ export interface Player {
   name: string;
   type: PlayerType;
   isLars?: boolean;
+  avatarId?: AvatarId;
   avatarColor: string;
   totalScore: number;
   isOnBoard: boolean;
@@ -71,6 +90,7 @@ export type GamePhase = 'TITLE' | 'ONLINE_LOBBY' | 'PLAYING' | 'GAME_OVER';
 export interface OnlineLobbyPlayer {
   clientId: string;
   name: string;
+  avatarId?: AvatarId;
   connected: boolean;
   isHost: boolean;
 }

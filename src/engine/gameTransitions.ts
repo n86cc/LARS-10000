@@ -1,5 +1,6 @@
 import type {
   AIDifficulty,
+  AvatarId,
   DieState,
   DieValue,
   GameMode,
@@ -57,6 +58,7 @@ export function createGameFromPlayers(params: {
     name: string;
     type: 'human' | 'ai';
     isLars?: boolean;
+    avatarId?: AvatarId;
     clientId?: string;
     connected?: boolean;
   }>;
@@ -68,6 +70,7 @@ export function createGameFromPlayers(params: {
     name: p.name,
     type: p.type,
     isLars: p.isLars,
+    avatarId: p.avatarId,
     avatarColor: AVATAR_COLORS[idx % AVATAR_COLORS.length],
     totalScore: 0,
     isOnBoard: false,
