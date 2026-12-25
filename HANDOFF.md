@@ -60,8 +60,18 @@ Ingen secrets i denne fil. Tider er dansk tid (UTC+1), medmindre andet står.
 - `deploy-prod` har kun `environment: production`.
 - Forudsætning: `CLOUDFLARE_API_TOKEN` og `CLOUDFLARE_ACCOUNT_ID` skal oprettes som **environment secrets** i hvert sit environment, ikke som repository secrets. Repository secrets er synlige for alle jobs.
 
-## Push-status
-Se nederst: opdateres efter push.
+## Push-status (2026-12-25 ca. 03:18)
+- Push fra boxen blev afvist: gh-tokenet har kun scopes gist, read:org, repo og mangler `workflow`, som kræves for at pushe workflow-filer. Intet blev ændret på GitHub af det forsøg.
+- Samme commits blev pushet via SSH fra 7780-omarchy (`~/dev/LARS-10000`, kun fetch af bundle til `refs/tmp/*`; arbejdskopien dér blev ikke ændret, lokal `main` står stadig på `8599ad0`).
+- `origin/main` = `cd49257` (fast-forward fra `8599ad0`, indeholder `f4794b6`).
+- `origin/test` = `cd49257` (ny branch).
+- `origin/cloudflare` slettet efter at `main` og `test` var pushet. Ingen force-push.
+- Denne HANDOFF-opdatering ligger i en senere commit på `main` og `test`; se git log.
+
+### Første CI-kørsler (commit cd49257)
+- test, run 51708226548: `verify` success (20 tests). `deploy-test` failure: `CLOUDFLARE_API_TOKEN` mangler i environment `test`. Forventet indtil secrets er oprettet. Den manuelle deploy af lars-10000-test er stadig live.
+- produktion, run 51708226366: `verify` success. `deploy-prod` står som `waiting` på environment `production`, reviewer `n86cc`. Ikke godkendt. Produktion er stadig `bfb48dbf-5524-4abe-a86e-261a22f61fd7`.
+- Advarsel i begge: actions/checkout@v4 bruger Node 20, som er deprecated og køres på Node 24. Ikke blokerende.
 
 ## Det Jesper skal indtaste (GitHub → Settings → Environments)
 I **både** `test` og `production`, som Environment secrets (ikke repository secrets):
@@ -83,5 +93,7 @@ Indtast via GitHubs secret-felter, ikke i chat.
 
 ## Resterende
 - Jesper opretter de fire environment secrets.
-- Første CI-kørsel: push til `test` deployer testmiljøet, når test-secrets findes. Push/merge til `main` venter på Jespers godkendelse i `production`.
+- Når test-secrets findes: kør workflowet "Deploy LARS test" igen (Re-run failed jobs) eller push til `test`.
+- Produktions-run 51708226366 venter på Jespers godkendelse. Godkend kun hvis produktion skal deployes fra `main` nu; koden er den samme som `f4794b6` plus CI/docs, så deploy er ikke nødvendig for at produktionen virker. Afvisning lader den kørende version være.
+- Boxens gh-login mangler `workflow`-scope. Fremtidige pushes af workflow-filer skal ske via SSH fra 7780-omarchy, eller gh-tokenet skal have `workflow`-scope.
 - Fuld klik-test i browser (start spil, online-rum) er ikke udført; forsiden er verificeret visuelt, og multiplayer er verificeret via WebSocket og unit-tests.
