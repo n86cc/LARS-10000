@@ -24,7 +24,9 @@
   "env": {
     "test": {
       "name": "lars-10000-test",
-      "routes": [{ "pattern": "lars-test.n86.cc", "custom_domain": true }],
+      // Domænet styres manuelt. Blokér arv af produktionsruten.
+      "routes": [],
+      "workers_dev": false,
       "assets": {
         "directory": "./dist",
         "binding": "ASSETS",
