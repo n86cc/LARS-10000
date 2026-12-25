@@ -1,12 +1,11 @@
-# UDKAST - ikke aktiveret. Produktion deployes ved push/merge til cloudflare,
-# men kun efter beståede checks og Jespers godkendelse i GitHub-environmentet "production"
-# (Required reviewer: Jesper).
+# Produktion (Worker lars-10000, lars.n86.cc) deployes ved push/merge til branch "main",
+# men kun efter beståede checks og godkendelse i GitHub Environment "production" (reviewer: Jesper).
+# Deploy-jobbet ser kun "production"-environmentets secrets.
 name: Deploy LARS produktion (lars.n86.cc)
 
 on:
   push:
-    branches: [cloudflare]
-  workflow_dispatch:
+    branches: [main]
 
 concurrency:
   group: lars-deploy-prod
@@ -21,20 +20,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-
       - name: Installer afhængigheder
         run: bun install --frozen-lockfile
-
       - name: Typecheck (frontend)
         run: bun run lint
-
       - name: Typecheck (worker)
         run: bun run cf:typecheck
-
+      - name: Tests (regler + multiplayer)
+        run: bun test
       - name: Build
         run: bun run build
 
@@ -45,17 +41,13 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-
       - name: Installer afhængigheder
         run: bun install --frozen-lockfile
-
       - name: Build
         run: bun run build
-
       - name: Deploy lars-10000
         run: bunx wrangler deploy --env=""
         env:

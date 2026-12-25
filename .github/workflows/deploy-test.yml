@@ -1,10 +1,10 @@
-# UDKAST - ikke aktiveret. Auto-deploy til LARS-testmiljøet ved push til lars-test.
+# Auto-deploy til LARS-testmiljøet (Worker lars-10000-test, lars-test.n86.cc) ved push til branch "test".
+# Deploy-jobbet kører i GitHub Environment "test" og ser kun dét environments secrets.
 name: Deploy LARS test (lars-test.n86.cc)
 
 on:
   push:
-    branches: [lars-test]
-  workflow_dispatch:
+    branches: [test]
 
 concurrency:
   group: lars-deploy-test
@@ -14,28 +14,39 @@ permissions:
   contents: read
 
 jobs:
-  deploy-test:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-
       - name: Installer afhængigheder
         run: bun install --frozen-lockfile
-
       - name: Typecheck (frontend)
         run: bun run lint
-
       - name: Typecheck (worker)
         run: bun run cf:typecheck
-
+      - name: Tests (regler + multiplayer)
+        run: bun test
       - name: Build
         run: bun run build
 
+  deploy-test:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Installer afhængigheder
+        run: bun install --frozen-lockfile
+      - name: Build
+        run: bun run build
       - name: Deploy lars-10000-test
         run: bunx wrangler deploy --env test
         env:
