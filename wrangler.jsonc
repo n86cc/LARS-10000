@@ -1,9 +1,11 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "test",
+  // Produktion (default): Worker lars-10000 på lars.n86.cc
+  // Deploy: npm run build && npx wrangler deploy
+  "name": "lars-10000",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
-  "routes": [{ "pattern": "test.n86.cc", "custom_domain": true }],
+  "routes": [{ "pattern": "lars.n86.cc", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -11,23 +13,29 @@
     "run_worker_first": ["/api/*", "/ws*"]
   },
   "durable_objects": {
-    "bindings": [
-      {
-        "name": "GAME_ROOM",
-        "class_name": "GameRoom"
-      }
-    ]
+    "bindings": [{ "name": "GAME_ROOM", "class_name": "GameRoom" }]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["Lobby"]
-    },
-    {
-      "tag": "v2",
-      "new_sqlite_classes": ["GameRoom"],
-      "deleted_classes": ["Lobby"]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }],
+  "observability": { "enabled": true },
+
+  // Testmiljø: Worker lars-10000-test på lars-test.n86.cc med egen Durable Object-namespace.
+  // Deploy: npm run build && npx wrangler deploy --env test
+  // Worker 'test' / test.n86.cc bruges ikke af LARS og må ikke ændres.
+  "env": {
+    "test": {
+      "name": "lars-10000-test",
+      "routes": [{ "pattern": "lars-test.n86.cc", "custom_domain": true }],
+      "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/ws*"]
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "GAME_ROOM", "class_name": "GameRoom" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }],
+      "observability": { "enabled": true }
     }
-  ],
-  "observability": { "enabled": true }
+  }
 }

@@ -1,0 +1,43 @@
+# UDKAST - ikke aktiveret. Auto-deploy til LARS-testmiljøet ved push til lars-test.
+name: Deploy LARS test (lars-test.n86.cc)
+
+on:
+  push:
+    branches: [lars-test]
+  workflow_dispatch:
+
+concurrency:
+  group: lars-deploy-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Installer afhængigheder
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck (frontend)
+        run: bun run lint
+
+      - name: Typecheck (worker)
+        run: bun run cf:typecheck
+
+      - name: Build
+        run: bun run build
+
+      - name: Deploy lars-10000-test
+        run: bunx wrangler deploy --env test
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
