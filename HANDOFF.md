@@ -49,8 +49,8 @@ Ingen secrets i denne fil. Tider er dansk tid (UTC+1), medmindre andet står.
 
 ### GitHub Environments (oprettet 2026-12-25 03:16)
 - Repo `n86cc/LARS-10000` er offentligt (`private: false`), så environment-reviewers og branch-politikker virker.
-- `test`: custom branch policy, kun branch `test`. Ingen reviewer. Secrets: ingen endnu.
-- `production`: required reviewer `n86cc` (id 55663053), `prevent_self_review: false`, custom branch policy, kun branch `main`. Secrets: ingen endnu.
+- `test`: custom branch policy, kun branch `test`. Ingen reviewer.
+- `production`: required reviewer `n86cc` (id 55663053), `prevent_self_review: false`, custom branch policy, kun branch `main`.
 - Repository secrets: ingen.
 - `can_admins_bypass` er `true` (GitHub-standard). En admin kan omgå review-gaten.
 
@@ -58,7 +58,8 @@ Ingen secrets i denne fil. Tider er dansk tid (UTC+1), medmindre andet står.
 - `verify`-jobs har intet `environment:` og ingen `secrets.`-reference, så de får ingen environment-secrets.
 - `deploy-test` har kun `environment: test` og kan derfor kun læse secrets i environment `test`, ikke i `production`.
 - `deploy-prod` har kun `environment: production`.
-- Forudsætning: `CLOUDFLARE_API_TOKEN` og `CLOUDFLARE_ACCOUNT_ID` skal oprettes som **environment secrets** i hvert sit environment, ikke som repository secrets. Repository secrets er synlige for alle jobs.
+- Jesper har oprettet `CLOUDFLARE_ACCOUNT_ID` (samme konto) og `CLOUDFLARE_API_TOKEN` i hvert GitHub Environment. Hvert account-owned token er afgrænset til én Worker via Specified Workers → Editor. Test bruger `lars-10000-test`, production bruger `lars-10000`. Produktions-tokenet gælder 90 dage. Rotér det inden udløb med samme afgrænsning. Ingen brede DNS-, zone- eller kontorettigheder.
+- GitHub bekræfter required reviewer `n86cc` for production. Admin-bypass er fortsat muligt.
 
 ## Push-status (2026-12-25 ca. 03:18)
 - Push fra boxen blev afvist: gh-tokenet har kun scopes gist, read:org, repo og mangler `workflow`, som kræves for at pushe workflow-filer. Intet blev ændret på GitHub af det forsøg.
@@ -76,8 +77,10 @@ Ingen secrets i denne fil. Tider er dansk tid (UTC+1), medmindre andet står.
 ## Opdatering efter test-run [51708439125](https://github.com/n86cc/LARS-10000/actions/runs/51708439125)
 - Udgangspunkt i cloud-kopien er `3da3e0f` på både main og test. Ifølge Jesper er testmiljøets account-ID og separate account-owned token oprettet som environment secrets (Specified Workers → lars-10000-test → Editor). Udvid ikke rettighederne.
 - Ved genkørsel var verify grøn og testversion `15b66615-1833-459b-aded-ad721b7e77aa` aktiv, før trigger-trinnet fejlede på `domains/records` med 10084. Domænet er allerede tilknyttet manuelt.
-- Kun env.test ændres. Wrangler 4.169.0 (bun.lock) arver produktionsdomænet ved udeladt routes (validateRoutes). Med routes = [] springer Wrangler både publishRoutes og publishCustomDomains over, fordi begge kræver ikke-tomme lister. workers_dev = false fastholder den hidtidige standard med rute. Se [Wrangler-konfiguration](https://developers.cloudflare.com/workers/wrangler/configuration/#workersdev). Kontrollér igen ved Wrangler-opgradering.
-- Lokalt bestod lint, cf:typecheck, 20 tests, build og wrangler deploy --env test --dry-run. Effektiv testkonfiguration kontrolleret med Wrangler. Ingen live-verifikation af token eller domæne. Produktionskonfigurationen angiver fortsat domænet eksplicit.
+- [Test-run 51713719954](https://github.com/n86cc/LARS-10000/actions/runs/51713719954) på `c7274e7` bestod verify og deploy-test. Version `696e043b-bd74-41fb-b432-5bc5ef1ad7aa` fik 100 % trafik. Testdomænet blev bevaret, forside og /api/health gav HTTP 200. Produktion og Worker `test` var uændrede.
+- Produktionsrettelsen bygger på `c7274e7`. Begge miljøer angiver eksplicit `routes: []` og `workers_dev: false`. Domæner vedligeholdes manuelt. Wrangler 4.169.0 springer publishRoutes og publishCustomDomains over ved tomme lister. Test arver dermed heller ingen fremtidige produktionsruter. Se [workers.dev](https://developers.cloudflare.com/workers/wrangler/configuration/#workersdev). Kontrollér igen ved Wrangler-opgradering.
+
+- Lokalt bestod begge typechecks, 20 tests, build og dry-run for begge miljøer. Produktions-tokenet er endnu ikke afprøvet live.
 
 ## Rollback
 - Produktion til den nuværende version, når der findes en nyere:
@@ -89,6 +92,7 @@ Ingen secrets i denne fil. Tider er dansk tid (UTC+1), medmindre andet står.
 - Worker `test` / test.n86.cc indgår ikke i rollback.
 
 ## Resterende
-- Kun efter Jespers godkendelse af push og automatisk testdeploy, push rettelsen til test. Genkørsel af det gamle run bruger gammel konfiguration. Kontrollér grøn CI, aktiv version, uændret domænetilknytning og /api/health på lars-test.n86.cc. Lad produktion stå urørt.
-- Boxens gh-login mangler `workflow`-scope. Fremtidige pushes af workflow-filer skal ske via SSH fra 7780-omarchy, eller gh-tokenet skal have `workflow`-scope.
+1. Efter Jespers ja, push til test og kontrollér det nye workflow, domænet og /api/health.
+2. Efter separat ja, merge den verificerede ændring til main. Tjek grønt verify og korrekt commit før Jespers production-review. Godkend ingen gamle kørsler.
+3. Efter godkendt produktionsdeploy, verificér aktiv version, lars.n86.cc og /api/health samt uændret testmiljø og Worker `test`.
 - Fuld klik-test i browser (start spil, online-rum) er ikke udført; forsiden er verificeret visuelt, og multiplayer er verificeret via WebSocket og unit-tests.

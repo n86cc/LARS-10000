@@ -5,7 +5,9 @@
   "name": "lars-10000",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
-  "routes": [{ "pattern": "lars.n86.cc", "custom_domain": true }],
+  // Domænet styres manuelt i Cloudflare.
+  "routes": [],
+  "workers_dev": false,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
